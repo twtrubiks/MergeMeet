@@ -1,9 +1,11 @@
 """本地檔案儲存服務"""
 
+import asyncio
 import io
 import logging
 import shutil
 import uuid
+import warnings
 from pathlib import Path
 
 from PIL import Image, ImageOps
@@ -16,10 +18,67 @@ logger = logging.getLogger(__name__)
 ALLOWED_EXTENSIONS = {"jpg", "jpeg", "png", "gif", "webp"}
 ALLOWED_MIME_TYPES = {"image/jpeg", "image/png", "image/gif", "image/webp"}
 
+# 實際允許的圖片格式（由 PIL 從檔案內容判斷，不信任 Content-Type）
+ALLOWED_IMAGE_FORMATS = {"JPEG", "PNG", "GIF", "WEBP"}
+
 # 縮圖尺寸
 THUMBNAIL_SIZE = (200, 200)
 # 主圖最大尺寸
 MAX_IMAGE_SIZE = (1200, 1200)
+# 允許解碼的最大像素數（5,000 萬像素）。高壓縮比的圖片幾十 KB 就能宣稱上億像素，
+# 解碼時會吃掉數百 MB 記憶體；這個上限已涵蓋一般手機相機的最高解析度
+MAX_IMAGE_PIXELS = 50_000_000
+
+
+class InvalidImageError(ValueError):
+    """上傳內容不是可接受的圖片；訊息可直接回給用戶"""
+
+
+def inspect_image(file_content: bytes) -> str:
+    """檢查上傳內容是否為可接受的圖片，回傳 PIL 偵測到的格式
+
+    - 格式由檔案內容判斷（防止偽造 Content-Type）
+    - 尺寸在解碼前檢查（Image.open 只讀檔頭），擋下解壓縮炸彈
+    - verify() 檢查檔案結構完整
+
+    Raises:
+        InvalidImageError: 不是有效圖片、格式不支援或尺寸過大
+    """
+    try:
+        with warnings.catch_warnings():
+            # 超過 PIL 預設門檻時只會發警告，這裡一律視為錯誤
+            warnings.simplefilter("error", Image.DecompressionBombWarning)
+            img = Image.open(io.BytesIO(file_content))
+            image_format = img.format
+            width, height = img.size
+            if image_format not in ALLOWED_IMAGE_FORMATS:
+                raise InvalidImageError("無效的圖片格式")
+            if width * height > MAX_IMAGE_PIXELS:
+                raise InvalidImageError("圖片尺寸過大")
+            img.verify()
+    except InvalidImageError:
+        raise
+    except (Image.DecompressionBombError, Image.DecompressionBombWarning) as e:
+        raise InvalidImageError("圖片尺寸過大") from e
+    except (OSError, ValueError, SyntaxError) as e:
+        raise InvalidImageError("無效的圖片檔案，請上傳有效的圖片") from e
+    return image_format
+
+
+def _to_rgb(img: Image.Image) -> Image.Image:
+    """轉成 JPEG 可儲存的 RGB 模式
+
+    除了常見的 RGBA / P，灰階含透明（LA）、16-bit（I;16）等模式也無法直接存成 JPEG。
+    """
+    if img.mode == "RGB":
+        return img
+    if img.mode in ("I", "I;16", "I;16B", "I;16L", "F"):
+        # 高位元深度灰階：依實際值域線性縮放到 0-255，直接 convert 會被截斷成全白
+        img = img.convert("F")
+        low, high = img.getextrema()
+        scale = 255.0 / (high - low) if high > low else 1.0
+        img = img.point(lambda value: value * scale - low * scale).convert("L")
+    return img.convert("RGB")
 
 
 class FileStorageService:
@@ -102,8 +161,7 @@ class FileStorageService:
         img = ImageOps.exif_transpose(img)
 
         # 轉換為 RGB（處理 RGBA 或其他模式）
-        if img.mode in ("RGBA", "P"):
-            img = img.convert("RGB")
+        img = _to_rgb(img)
 
         # 調整大小（保持比例）
         img.thumbnail(max_size, Image.Resampling.LANCZOS)
@@ -131,8 +189,7 @@ class FileStorageService:
         img = ImageOps.exif_transpose(img)
 
         # 轉換為 RGB
-        if img.mode in ("RGBA", "P"):
-            img = img.convert("RGB")
+        img = _to_rgb(img)
 
         # 建立縮圖（裁切為正方形）
         width, height = img.size
@@ -155,6 +212,22 @@ class FileStorageService:
         return output.read()
 
     async def save_photo(
+        self,
+        user_id: str,
+        file_content: bytes,
+        filename: str,
+        content_type: str,
+    ) -> tuple[str, str, str]:
+        """儲存照片及縮圖（見 _save_photo_sync）
+
+        圖片解碼、縮放、壓縮都是同步的 CPU 運算（一張 1200 萬像素照片約數百毫秒），
+        放到執行緒執行，避免期間卡住 event loop 上的其他請求。
+        """
+        return await asyncio.to_thread(
+            self._save_photo_sync, user_id, file_content, filename, content_type
+        )
+
+    def _save_photo_sync(
         self,
         user_id: str,
         file_content: bytes,
@@ -411,8 +484,7 @@ class FileStorageService:
             img.seek(0)
 
         # 轉換為 RGB
-        if img.mode in ("RGBA", "P"):
-            img = img.convert("RGB")
+        img = _to_rgb(img)
 
         # 建立縮圖（裁切為正方形）
         width, height = img.size
@@ -442,6 +514,19 @@ class FileStorageService:
         filename: str,
         content_type: str,
     ) -> tuple[str, str, str, int, int, bool]:
+        """儲存聊天圖片及縮圖（見 _save_chat_image_sync；同步運算放到執行緒執行）"""
+        return await asyncio.to_thread(
+            self._save_chat_image_sync, match_id, user_id, file_content, filename, content_type
+        )
+
+    def _save_chat_image_sync(
+        self,
+        match_id: str,
+        user_id: str,
+        file_content: bytes,
+        filename: str,
+        content_type: str,
+    ) -> tuple[str, str, str, int, int, bool]:
         """
         儲存聊天圖片及縮圖
 
@@ -461,11 +546,12 @@ class FileStorageService:
         # 取得聊天圖片目錄
         chat_image_dir = self._get_chat_image_dir(match_id)
 
-        # 判斷是否為 GIF
-        is_gif = content_type == "image/gif"
-
         # 取得原始圖片尺寸（先套用 EXIF Orientation，與處理後的實際尺寸一致）
         img = Image.open(io.BytesIO(file_content))
+
+        # 是否為 GIF 以實際格式為準：GIF 會原檔落地，若照 Content-Type 判斷，
+        # 宣稱 image/gif 就能讓任何格式的檔案不經重新編碼直接存進來
+        is_gif = img.format == "GIF"
         if not is_gif:
             img = ImageOps.exif_transpose(img)
         original_width, original_height = img.size

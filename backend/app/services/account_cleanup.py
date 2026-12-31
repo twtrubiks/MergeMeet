@@ -48,15 +48,22 @@ async def purge_expired_accounts(db: AsyncSession | None = None) -> int:
 
 async def _purge(db: AsyncSession) -> int:
     cutoff = datetime.now(UTC) - timedelta(days=GRACE_PERIOD_DAYS)
+    # 只取 ID、逐筆載入：單筆失敗 rollback 後 session 內的物件都會過期，
+    # 若預先載入整批 User，下一筆一讀屬性就會出錯而中斷整批
     result = await db.execute(
-        select(User).where(User.deleted_at.is_not(None), User.deleted_at < cutoff)
+        select(User.id).where(User.deleted_at.is_not(None), User.deleted_at < cutoff)
     )
-    users = result.scalars().all()
+    user_ids = result.scalars().all()
 
     purged = 0
-    for user in users:
-        user_id = str(user.id)
+    for user_uuid in user_ids:
+        user_id = str(user_uuid)
         try:
+            user = await db.get(User, user_uuid)
+            if user is None or user.deleted_at is None:
+                # 清理期間帳號已被刪除，或用戶剛好重新登入復原
+                continue
+
             # 先取出涉及的配對 ID，刪除後才能清理聊天圖片目錄
             match_result = await db.execute(
                 select(Match.id).where(or_(Match.user1_id == user.id, Match.user2_id == user.id))

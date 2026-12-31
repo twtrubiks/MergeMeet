@@ -3,6 +3,7 @@
 import io
 import shutil
 import tempfile
+import uuid
 from pathlib import Path
 from unittest.mock import patch
 
@@ -623,3 +624,71 @@ async def test_get_profile_by_user_id(
         assert data["display_name"] == "Test User"
         # 公開檔案不應該包含某些敏感信息
         assert "email" not in data
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("first", "second"),
+    [
+        ({"min_age_preference": 30, "max_age_preference": 40}, {"max_age_preference": 25}),
+        ({"min_age_preference": 30, "max_age_preference": 40}, {"min_age_preference": 45}),
+    ],
+    ids=["lower-max-only", "raise-min-only"],
+)
+async def test_update_profile_rejects_inverted_age_range_across_requests(
+    client: AsyncClient, user_with_profile: dict, first: dict, second: dict
+):
+    """只改年齡偏好的其中一邊，也不可以讓上限低於既有的下限（否則探索永遠為空）"""
+    headers = {"Authorization": f"Bearer {user_with_profile['token']}"}
+    assert (await client.patch("/api/profile", headers=headers, json=first)).status_code == 200
+
+    response = await client.patch("/api/profile", headers=headers, json=second)
+
+    assert response.status_code == 400
+    assert response.json()["detail"] == "最大年齡不能小於最小年齡"
+    profile = (await client.get("/api/profile", headers=headers)).json()
+    assert (profile["min_age_preference"], profile["max_age_preference"]) == (30, 40)
+
+
+@pytest.mark.asyncio
+async def test_new_photo_becomes_primary_when_only_photo_was_rejected(
+    client: AsyncClient,
+    user_with_profile: dict,
+    test_db: AsyncSession,
+    sample_image_bytes,
+    temp_upload_dir,
+):
+    """唯一一張照片被駁回後再上傳：新照片要成為主頭像
+
+    駁回的照片仍留在清單裡，只看「這是不是第一張」的話新照片不會是主頭像。
+    """
+    headers = {"Authorization": f"Bearer {user_with_profile['token']}"}
+
+    with patch.object(settings, "UPLOAD_DIR", temp_upload_dir):
+        from app.services.file_storage import FileStorageService
+
+        with patch("app.api.profile.file_storage", FileStorageService()):
+
+            async def upload() -> dict:
+                response = await client.post(
+                    "/api/profile/photos",
+                    headers=headers,
+                    files={"file": ("test.jpg", io.BytesIO(sample_image_bytes), "image/jpeg")},
+                )
+                assert response.status_code == 201
+                return response.json()
+
+            first = await upload()
+            rejected = (
+                await test_db.execute(select(Photo).where(Photo.id == uuid.UUID(first["id"])))
+            ).scalar_one()
+            rejected.moderation_status = "REJECTED"
+            rejected.is_profile_picture = False
+            await test_db.commit()
+            test_db.expire_all()
+
+            second = await upload()
+            third = await upload()
+
+    assert second["is_profile_picture"] is True
+    assert third["is_profile_picture"] is False

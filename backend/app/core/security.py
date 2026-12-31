@@ -1,5 +1,6 @@
 """安全相關工具：JWT 認證、密碼加密"""
 
+import asyncio
 import hashlib
 import uuid
 from datetime import UTC, datetime, timedelta
@@ -65,6 +66,20 @@ def get_password_hash(password: str) -> str:
     # 先對密碼進行 SHA256 預處理，避免 bcrypt 的 72 bytes 限制
     pre_hashed = _pre_hash_password(password)
     return bcrypt.hashpw(pre_hashed.encode("utf-8"), bcrypt.gensalt()).decode("utf-8")
+
+
+# bcrypt 是刻意設計成耗時的同步運算（驗證一次約 0.25 秒），直接在 async 端點呼叫
+# 會卡住 event loop，期間所有其他請求與 WebSocket 訊息都得等。API 端點一律用這兩個版本。
+
+
+async def verify_password_async(plain_password: str, hashed_password: str) -> bool:
+    """在執行緒中驗證密碼（見 verify_password）"""
+    return await asyncio.to_thread(verify_password, plain_password, hashed_password)
+
+
+async def get_password_hash_async(password: str) -> str:
+    """在執行緒中加密密碼（見 get_password_hash）"""
+    return await asyncio.to_thread(get_password_hash, password)
 
 
 def create_access_token(data: dict, expires_delta: timedelta | None = None) -> str:

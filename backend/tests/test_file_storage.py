@@ -11,7 +11,7 @@ import pytest
 from PIL import Image
 
 from app.core.config import settings
-from app.services.file_storage import FileStorageService
+from app.services.file_storage import FileStorageService, InvalidImageError, inspect_image
 
 
 @pytest.fixture
@@ -669,3 +669,95 @@ class TestEdgeCases:
         # 確認所有 ID 都不同
         ids = [r[0] for r in results]
         assert len(set(ids)) == 5  # 5 個唯一 ID
+
+
+def _encode(mode: str, image_format: str = "PNG", size: tuple[int, int] = (60, 40)) -> bytes:
+    buffer = io.BytesIO()
+    Image.new(mode, size).save(buffer, format=image_format)
+    return buffer.getvalue()
+
+
+class TestColorModes:
+    """JPEG 只能存 RGB／L／CMYK：其他模式的合法 PNG 也要能處理，不可變成 500"""
+
+    @pytest.mark.parametrize("mode", ["LA", "I;16", "L", "RGBA", "P", "1"])
+    def test_process_image_handles_every_png_mode(self, storage_service, mode):
+        result = Image.open(io.BytesIO(storage_service._process_image(_encode(mode), (1200, 1200))))
+        assert (result.format, result.mode, result.size) == ("JPEG", "RGB", (60, 40))
+
+    @pytest.mark.parametrize("mode", ["LA", "I;16"])
+    def test_thumbnails_handle_every_png_mode(self, storage_service, mode):
+        for make_thumbnail in (
+            storage_service._create_thumbnail,
+            storage_service._process_gif_thumbnail,
+        ):
+            result = Image.open(io.BytesIO(make_thumbnail(_encode(mode))))
+            assert (result.format, result.mode) == ("JPEG", "RGB")
+
+    def test_16_bit_image_keeps_its_contrast(self, storage_service):
+        """16-bit 灰階要先壓到 8-bit；直接轉 RGB 會被截斷成一片全白"""
+        img = Image.new("I;16", (2, 1))
+        img.putdata([1000, 60000])
+        buffer = io.BytesIO()
+        img.save(buffer, format="PNG")
+
+        result = Image.open(io.BytesIO(storage_service._process_image(buffer.getvalue(), (10, 10))))
+
+        dark, bright = (result.getpixel((x, 0))[0] for x in (0, 1))
+        assert dark < 100 < 200 < bright
+
+
+class TestInspectImage:
+    @pytest.mark.parametrize("image_format", ["JPEG", "PNG", "GIF", "WEBP"])
+    def test_returns_actual_format(self, image_format):
+        assert inspect_image(_encode("RGB", image_format)) == image_format
+
+    def test_rejects_unsupported_format(self):
+        with pytest.raises(InvalidImageError, match="無效的圖片格式"):
+            inspect_image(_encode("RGB", "TIFF"))
+
+    @pytest.mark.parametrize("content", [b"", b"hello", _encode("RGB")[:60]])
+    def test_rejects_non_image_or_truncated_content(self, content):
+        with pytest.raises(InvalidImageError, match="無效的圖片檔案"):
+            inspect_image(content)
+
+    @pytest.mark.parametrize("side", [8000, 10000, 20000])
+    def test_rejects_images_with_too_many_pixels(self, side):
+        """6,400 萬、1 億、4 億像素：分別落在自訂上限、PIL 警告門檻、PIL 錯誤門檻之上"""
+        content = _encode("1", size=(side, side))
+        assert len(content) < 100 * 1024  # 檔案很小，上傳大小限制擋不住
+
+        with pytest.raises(InvalidImageError, match="圖片尺寸過大"):
+            inspect_image(content)
+
+    def test_accepts_typical_phone_photo_resolution(self):
+        assert inspect_image(_encode("1", size=(8000, 6000))) == "PNG"  # 4,800 萬像素
+
+
+class TestChatImageFormat:
+    async def test_gif_is_decided_by_content_not_content_type(self, storage_service):
+        """宣稱 image/gif 的非 GIF 檔案不可原檔落地（會略過重新編碼與 EXIF 清除）"""
+        _, image_url, _, _, _, is_gif = await storage_service.save_chat_image(
+            match_id="m1",
+            user_id="u1",
+            file_content=_encode("RGB", "PNG"),
+            filename="fake.gif",
+            content_type="image/gif",
+        )
+
+        assert is_gif is False
+        assert image_url.endswith(".jpg")
+        saved = storage_service.upload_dir / image_url.removeprefix("/uploads/")
+        assert Image.open(saved).format == "JPEG"
+
+    async def test_real_gif_is_kept_as_gif(self, storage_service):
+        _, image_url, _, _, _, is_gif = await storage_service.save_chat_image(
+            match_id="m1",
+            user_id="u1",
+            file_content=_encode("P", "GIF"),
+            filename="a.gif",
+            content_type="image/jpeg",
+        )
+
+        assert is_gif is True
+        assert image_url.endswith(".gif")

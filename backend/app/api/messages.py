@@ -22,7 +22,7 @@ from app.schemas.message import (
     MatchWithLastMessageResponse,
     MessageResponse,
 )
-from app.services.file_storage import file_storage
+from app.services.file_storage import InvalidImageError, file_storage, inspect_image
 from app.websocket.manager import manager
 
 router = APIRouter()
@@ -481,6 +481,12 @@ async def upload_chat_image(
 
     if len(file_content) == 0:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="檔案不能為空")
+
+    # 驗證實際圖片內容（Content-Type 可偽造；非圖片內容應回 400 而不是在儲存時變成 500）
+    try:
+        inspect_image(file_content)
+    except InvalidImageError as e:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e)) from None
 
     # 儲存圖片
     try:

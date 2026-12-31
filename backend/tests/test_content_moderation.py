@@ -858,3 +858,40 @@ class TestRedisCache:
         await ContentModerationService.clear_cache()
 
         mock_redis_error.delete.assert_called_once_with("moderation:words")
+
+
+class TestActionPriority:
+    """多個敏感詞同時命中時，處理動作取最嚴重的，與嚴重度分開判斷"""
+
+    @staticmethod
+    def _word(word: str, severity: str, action: str) -> dict:
+        return {
+            "id": str(uuid.uuid4()),
+            "word": word,
+            "category": "OTHER",
+            "severity": severity,
+            "action": action,
+            "is_regex": False,
+        }
+
+    @pytest.mark.parametrize("reverse", [False, True], ids=["warn-first", "reject-first"])
+    def test_lower_severity_reject_is_not_downgraded_to_warn(self, reverse: bool):
+        """「HIGH + WARN」與「MEDIUM + REJECT」同時命中：必須 REJECT（舊實作取 WARN，內容通過）"""
+        words = [self._word("aaa", "HIGH", "WARN"), self._word("bbb", "MEDIUM", "REJECT")]
+        if reverse:
+            words.reverse()
+
+        _, _, max_severity, action = ContentModerationService._check_sensitive_words(
+            words, "aaa bbb", "aaa bbb"
+        )
+
+        assert (max_severity, action) == ("HIGH", "REJECT")
+
+    def test_same_severity_takes_strictest_action_regardless_of_order(self):
+        words = [self._word("aaa", "HIGH", "REJECT"), self._word("bbb", "HIGH", "WARN")]
+
+        _, _, _, action = ContentModerationService._check_sensitive_words(
+            words, "aaa bbb", "aaa bbb"
+        )
+
+        assert action == "REJECT"

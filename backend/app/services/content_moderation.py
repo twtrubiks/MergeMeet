@@ -304,6 +304,12 @@ class ContentModerationService:
 
             if current_severity > max_severity_value:
                 max_severity = word_obj["severity"]
+
+            # 動作取所有命中詞中最嚴重的，與嚴重度分開判斷：
+            # 否則「HIGH + WARN」會蓋掉「MEDIUM + REJECT」，內容照樣通過
+            if cls.ACTION_PRIORITY.get(word_obj["action"], 0) > cls.ACTION_PRIORITY.get(
+                action_to_take, 0
+            ):
                 action_to_take = word_obj["action"]
 
         return violations, triggered_word_ids, max_severity, action_to_take

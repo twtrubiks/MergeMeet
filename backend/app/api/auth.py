@@ -30,8 +30,8 @@ from app.core.security import (
     create_access_token,
     create_refresh_token,
     decode_token,
-    get_password_hash,
-    verify_password,
+    get_password_hash_async,
+    verify_password_async,
 )
 from app.core.utils import mask_email
 from app.models.user import User
@@ -99,6 +99,24 @@ def _generate_auth_tokens(
     access_token = create_access_token(data=token_data)
     refresh_token = create_refresh_token(data={"sub": user_id})
     return access_token, refresh_token
+
+
+_dummy_password_hash: str | None = None
+
+
+async def _verify_login_password(user: User | None, password: str) -> bool:
+    """驗證登入密碼
+
+    帳號不存在時仍對假雜湊做一次 bcrypt：否則「不存在」立刻回應、「密碼錯誤」
+    要多花約 0.25 秒，從回應時間就能判斷某個 Email 是否已註冊。
+    """
+    global _dummy_password_hash
+    if user is None:
+        if _dummy_password_hash is None:
+            _dummy_password_hash = await get_password_hash_async(secrets.token_urlsafe(16))
+        await verify_password_async(password, _dummy_password_hash)
+        return False
+    return await verify_password_async(password, user.password_hash)
 
 
 async def _blacklist_current_tokens(
@@ -216,7 +234,7 @@ async def register(
     # 建立用戶（修復：使用資料庫唯一約束處理並發註冊）
     new_user = User(
         email=payload.email,
-        password_hash=get_password_hash(payload.password),
+        password_hash=await get_password_hash_async(payload.password),
         date_of_birth=payload.date_of_birth,
         email_verified=False,
         is_active=True,  # 明確設置為啟用狀態
@@ -318,7 +336,7 @@ async def login(
     user = result.scalar_one_or_none()
 
     # 驗證用戶存在且密碼正確
-    if not user or not verify_password(payload.password, user.password_hash):
+    if not await _verify_login_password(user, payload.password):
         # 記錄失敗並獲取更新狀態
         attempt_result = await limiter.record_failure(payload.email)
 
@@ -446,7 +464,7 @@ async def admin_login(
     user = result.scalar_one_or_none()
 
     # 驗證用戶存在且密碼正確
-    if not user or not verify_password(payload.password, user.password_hash):
+    if not await _verify_login_password(user, payload.password):
         # 記錄失敗並獲取更新狀態
         attempt_result = await limiter.record_failure(payload.email)
 
@@ -891,7 +909,7 @@ async def reset_password(request: ResetPasswordRequest, db: AsyncSession = Depen
         )
 
     # 更新密碼
-    user.password_hash = get_password_hash(request.new_password)
+    user.password_hash = await get_password_hash_async(request.new_password)
     user.password_reset_token = None
     user.password_reset_expires = None
 
@@ -928,17 +946,17 @@ async def change_password(
     支援 HttpOnly Cookie + Bearer Token 雙模式。
     """
     # 1. 驗證當前密碼
-    if not verify_password(request.current_password, current_user.password_hash):
+    if not await verify_password_async(request.current_password, current_user.password_hash):
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="當前密碼錯誤")
 
     # 2. 檢查新密碼不能與舊密碼相同
-    if verify_password(request.new_password, current_user.password_hash):
+    if await verify_password_async(request.new_password, current_user.password_hash):
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST, detail="新密碼不能與當前密碼相同"
         )
 
     # 3. 更新密碼
-    current_user.password_hash = get_password_hash(request.new_password)
+    current_user.password_hash = await get_password_hash_async(request.new_password)
     await db.commit()
 
     # 4. 全裝置登出：帳號被盜時，改密碼必須能把對方的登入狀態一併趕走
@@ -989,7 +1007,7 @@ async def delete_account(
     需先重新登入復原帳號。
     """
     # 1. 驗證當前密碼
-    if not verify_password(request.password, current_user.password_hash):
+    if not await verify_password_async(request.password, current_user.password_hash):
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="密碼錯誤")
 
     # 2. 防禦檢查

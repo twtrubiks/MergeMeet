@@ -4,12 +4,14 @@
 每個端點都要確認「只能存取自己、且仍在進行中的配對」，而不只是「自己有任何配對」。
 """
 
+import io
 import uuid
 from datetime import UTC, date, datetime, timedelta
 from unittest.mock import AsyncMock, patch
 
 import pytest
 from httpx import AsyncClient
+from PIL import Image
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -338,6 +340,16 @@ async def test_delete_message_commit_failure_returns_500(
 # ==================== 上傳聊天圖片 ====================
 
 
+def _png_bytes(total_size: int | None = None) -> bytes:
+    """產生真實的 PNG；total_size 指定時在檔尾補零湊到剛好該大小（PNG 解碼會忽略檔尾資料）"""
+    buffer = io.BytesIO()
+    Image.new("RGB", (32, 32), (200, 80, 120)).save(buffer, "PNG")
+    data = buffer.getvalue()
+    if total_size is not None:
+        data += b"\0" * (total_size - len(data))
+    return data
+
+
 @pytest.fixture
 def save_chat_image():
     with patch(
@@ -357,8 +369,8 @@ def save_chat_image():
 
 @pytest.mark.asyncio
 async def test_upload_passes_complete_content(client: AsyncClient, chat: dict, save_chat_image):
-    """分塊讀取後完整交給儲存服務（超過一個 64KB 區塊），支援 WebP"""
-    content = bytes(range(256)) * 1024  # 256KB
+    """分塊讀取後完整交給儲存服務（超過一個 64KB 區塊）"""
+    content = _png_bytes(256 * 1024)
     match = chat["matches"]["ab"]
 
     response = await client.post(
@@ -388,10 +400,12 @@ async def test_upload_size_limit_boundary(
     headers = chat["headers"]["alice"]
 
     at_limit = await client.post(
-        url, headers=headers, files={"file": ("a.png", b"x" * (2 * 1024 * 1024), "image/png")}
+        url, headers=headers, files={"file": ("a.png", _png_bytes(2 * 1024 * 1024), "image/png")}
     )
     over_limit = await client.post(
-        url, headers=headers, files={"file": ("a.png", b"x" * (2 * 1024 * 1024 + 1), "image/png")}
+        url,
+        headers=headers,
+        files={"file": ("a.png", _png_bytes(2 * 1024 * 1024 + 1), "image/png")},
     )
 
     assert at_limit.status_code == 200
@@ -408,7 +422,40 @@ async def test_upload_storage_failure_returns_500(client: AsyncClient, chat: dic
     response = await client.post(
         f"/api/messages/matches/{chat['matches']['ab'].id}/upload-image",
         headers=chat["headers"]["alice"],
-        files={"file": ("a.png", b"png", "image/png")},
+        files={"file": ("a.png", _png_bytes(), "image/png")},
     )
 
     assert (response.status_code, response.json()["detail"]) == (500, "圖片儲存失敗，請稍後再試")
+
+
+@pytest.mark.asyncio
+async def test_upload_rejects_non_image_content(client: AsyncClient, chat: dict, save_chat_image):
+    """Content-Type 宣稱是圖片但內容不是：回 400，且不交給儲存服務（舊實作會在儲存時變成 500）"""
+    response = await client.post(
+        f"/api/messages/matches/{chat['matches']['ab'].id}/upload-image",
+        headers=chat["headers"]["alice"],
+        files={"file": ("a.png", b"<html>not an image</html>", "image/png")},
+    )
+
+    assert (response.status_code, response.json()["detail"]) == (
+        400,
+        "無效的圖片檔案，請上傳有效的圖片",
+    )
+    save_chat_image.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_upload_rejects_decompression_bomb(client: AsyncClient, chat: dict, save_chat_image):
+    """幾十 KB 卻宣稱數億像素的圖片：解碼前就擋下，避免吃光記憶體"""
+    buffer = io.BytesIO()
+    Image.new("1", (20000, 20000)).save(buffer, "PNG")
+    assert len(buffer.getvalue()) < 100 * 1024
+
+    response = await client.post(
+        f"/api/messages/matches/{chat['matches']['ab'].id}/upload-image",
+        headers=chat["headers"]["alice"],
+        files={"file": ("a.png", buffer.getvalue(), "image/png")},
+    )
+
+    assert (response.status_code, response.json()["detail"]) == (400, "圖片尺寸過大")
+    save_chat_image.assert_not_awaited()

@@ -1,6 +1,5 @@
 """個人檔案相關 API"""
 
-import io
 import json
 import logging
 import uuid
@@ -10,7 +9,6 @@ import redis.asyncio as aioredis
 from dateutil.relativedelta import relativedelta
 from fastapi import APIRouter, Depends, File, HTTPException, Response, UploadFile, status
 from geoalchemy2.functions import ST_MakePoint, ST_SetSRID
-from PIL import Image
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
@@ -31,7 +29,7 @@ from app.schemas.profile import (
     UpdateInterestsRequest,
 )
 from app.services.content_moderation import ContentModerationService
-from app.services.file_storage import file_storage
+from app.services.file_storage import InvalidImageError, file_storage, inspect_image
 from app.services.redis_client import INTEREST_TAGS_CACHE_KEY, get_redis
 
 router = APIRouter()
@@ -283,6 +281,18 @@ async def update_profile(
     # 3. 套用更新
     _apply_profile_updates(profile, request)
 
+    # 年齡偏好可以只改其中一邊，所以要用套用後的結果檢查：
+    # 上限低於下限時探索永遠找不到任何人
+    if (
+        profile.min_age_preference is not None
+        and profile.max_age_preference is not None
+        and profile.min_age_preference > profile.max_age_preference
+    ):
+        await db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST, detail="最大年齡不能小於最小年齡"
+        )
+
     # 4. 檢查完整度並儲存
     profile.is_complete = check_profile_completeness(profile)
     await db.commit()
@@ -406,18 +416,10 @@ def _validate_image_format(file_content: bytes) -> tuple[bool, int, str]:
     Returns:
         (is_valid, status_code, error_detail)
     """
-    ALLOWED_FORMATS = {"JPEG", "PNG", "GIF", "WEBP"}
     try:
-        img = Image.open(io.BytesIO(file_content))
-        img.verify()
-        if img.format not in ALLOWED_FORMATS:
-            return False, status.HTTP_400_BAD_REQUEST, "無效的圖片格式"
-    except (OSError, Image.UnidentifiedImageError, ValueError):
-        return (
-            False,
-            status.HTTP_400_BAD_REQUEST,
-            "無效的圖片檔案，請上傳有效的圖片",
-        )
+        inspect_image(file_content)
+    except InvalidImageError as e:
+        return False, status.HTTP_400_BAD_REQUEST, str(e)
     return True, 0, ""
 
 
@@ -502,12 +504,15 @@ async def _create_photo_record(
         (success, status_code, error_detail, photo)
     """
     existing_count = len(profile.photos)
+    # 沒有公開的主頭像時由新照片遞補（唯一一張照片被駁回後，駁回的照片仍留在清單裡，
+    # 只看張數的話新照片不會成為主頭像）
+    has_primary = any(photo.is_profile_picture for photo in profile.public_photos)
     new_photo = Photo(
         profile_id=profile.id,
         url=photo_url,
         thumbnail_url=thumbnail_url,
         display_order=existing_count,
-        is_profile_picture=(existing_count == 0),
+        is_profile_picture=not has_primary,
         mime_type=content_type,
         moderation_status="PENDING",  # 新上傳的照片預設待審核
     )
