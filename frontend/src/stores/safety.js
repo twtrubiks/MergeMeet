@@ -2,6 +2,7 @@
  * Safety Store
  * 管理封鎖和舉報相關狀態和 API 呼叫
  */
+import { apiErrorMessage } from '@/utils/apiError'
 import { defineStore } from 'pinia'
 import { ref, computed } from 'vue'
 import apiClient from '@/api/client'
@@ -37,7 +38,7 @@ export const useSafetyStore = defineStore('safety', () => {
 
       return response.data
     } catch (err) {
-      error.value = err.response?.data?.detail || '封鎖失敗'
+      error.value = apiErrorMessage(err, '封鎖失敗')
       throw err
     } finally {
       loading.value = false
@@ -59,7 +60,7 @@ export const useSafetyStore = defineStore('safety', () => {
 
       return true
     } catch (err) {
-      error.value = err.response?.data?.detail || '解除封鎖失敗'
+      error.value = apiErrorMessage(err, '解除封鎖失敗')
       throw err
     } finally {
       loading.value = false
@@ -77,7 +78,7 @@ export const useSafetyStore = defineStore('safety', () => {
       blockedUsers.value = response.data
       return response.data
     } catch (err) {
-      error.value = err.response?.data?.detail || '無法取得封鎖列表'
+      error.value = apiErrorMessage(err, '無法取得封鎖列表')
       throw err
     } finally {
       loading.value = false
@@ -103,7 +104,7 @@ export const useSafetyStore = defineStore('safety', () => {
       const response = await apiClient.post('/safety/report', reportData)
       return response.data
     } catch (err) {
-      error.value = err.response?.data?.detail || '舉報失敗'
+      error.value = apiErrorMessage(err, '舉報失敗')
       throw err
     } finally {
       loading.value = false
@@ -121,7 +122,7 @@ export const useSafetyStore = defineStore('safety', () => {
       myReports.value = response.data
       return response.data
     } catch (err) {
-      error.value = err.response?.data?.detail || '無法取得舉報記錄'
+      error.value = apiErrorMessage(err, '無法取得舉報記錄')
       throw err
     } finally {
       loading.value = false
@@ -140,7 +141,7 @@ export const useSafetyStore = defineStore('safety', () => {
       appealsTotal.value = response.data.total
       return response.data
     } catch (err) {
-      error.value = err.response?.data?.detail || '無法取得申訴記錄'
+      error.value = apiErrorMessage(err, '無法取得申訴記錄')
       throw err
     } finally {
       loading.value = false

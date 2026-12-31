@@ -552,9 +552,44 @@ const submitAppeal = async () => {
   opacity: 1;
 }
 
+.photo-card:focus-within .btn-delete,
+.photo-card:focus-within .btn-set-primary {
+  opacity: 1;
+}
+
 .btn-delete:hover,
 .btn-set-primary:hover {
   transform: translateY(-50%) scale(1.1);
+}
+
+/* 觸控裝置沒有 hover：按鈕常駐顯示，移到角落避免蓋住審核狀態
+   （設主頭像放右上角，與「主頭像」標籤互斥不會重疊） */
+@media (hover: none) {
+  .btn-delete,
+  .btn-set-primary {
+    opacity: 1;
+    top: 8px;
+    transform: none;
+    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.25);
+  }
+
+  .btn-delete {
+    left: 8px;
+  }
+
+  .btn-set-primary {
+    left: auto;
+    right: 8px;
+  }
+
+  .btn-delete:hover,
+  .btn-set-primary:hover {
+    transform: none;
+  }
+
+  .drag-hint {
+    display: none;
+  }
 }
 
 .btn-set-primary:hover {

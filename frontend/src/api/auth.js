@@ -1,6 +1,7 @@
 /**
  * 認證相關 API
  */
+import { apiErrorMessage } from '@/utils/apiError'
 import apiClient from './client'
 
 export const authAPI = {
@@ -36,10 +37,12 @@ export const authAPI = {
 
       return {
         success: false,
-        error: err.response?.data?.detail || '登入失敗',
+        error: apiErrorMessage(err, '登入失敗'),
         remainingAttempts: isNaN(remainingAttempts) ? null : remainingAttempts,
         lockoutSeconds: isNaN(lockoutSeconds) ? 0 : lockoutSeconds,
-        isLocked: err.response?.status === 429
+        // 429 有兩種：帳號鎖定（帶 X-Lockout-Seconds）與同一 IP 請求過快。
+        // 後者沒有鎖定秒數，當成鎖定會讓登入表單消失且倒數永遠停在 0:00
+        isLocked: err.response?.status === 429 && lockoutSeconds > 0
       }
     }
   },

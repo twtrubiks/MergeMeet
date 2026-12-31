@@ -110,6 +110,7 @@
 </template>
 
 <script setup>
+import { apiErrorMessage } from '@/utils/apiError'
 import { ref, computed, onMounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import apiClient from '@/api/client'
@@ -196,7 +197,7 @@ const verifyToken = async () => {
     }
   } catch (err) {
     tokenValid.value = false
-    tokenError.value = err.response?.data?.detail || '重置鏈接無效或已過期'
+    tokenError.value = apiErrorMessage(err, '重置鏈接無效或已過期')
     console.error('Token 驗證錯誤:', err)
   } finally {
     verifying.value = false
@@ -218,7 +219,7 @@ const handleSubmit = async () => {
     // 重置成功
     resetSuccess.value = true
   } catch (err) {
-    error.value = err.response?.data?.detail || '重置失敗，請稍後再試'
+    error.value = apiErrorMessage(err, '重置失敗，請稍後再試')
     console.error('重置密碼錯誤:', err)
   } finally {
     isLoading.value = false

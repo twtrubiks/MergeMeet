@@ -41,6 +41,7 @@
 </template>
 
 <script setup>
+import { apiErrorMessage } from '@/utils/apiError'
 import { ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { NForm, NFormItem, NInput, NButton, useMessage } from 'naive-ui'
@@ -94,7 +95,7 @@ const handleLogin = async () => {
     router.push('/admin')
   } catch (error) {
     logger.error('登入失敗:', error)
-    message.error(error.response?.data?.detail || '登入失敗')
+    message.error(apiErrorMessage(error, '登入失敗'))
   } finally {
     loading.value = false
   }

@@ -39,6 +39,7 @@
 </template>
 
 <script setup>
+import { errorMessage } from '@/utils/apiError'
 import { ref, computed } from 'vue'
 import { NButton, NModal, useMessage } from 'naive-ui'
 import { useChatStore } from '@/stores/chat'
@@ -141,7 +142,7 @@ const confirmUpload = async () => {
     showPreview.value = false
     resetFileInput()
   } catch (error) {
-    message.error(error.message || '發送圖片失敗')
+    message.error(errorMessage(error, '發送圖片失敗'))
   } finally {
     uploading.value = false
   }

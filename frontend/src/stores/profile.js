@@ -2,6 +2,7 @@
  * Profile Store
  * 管理個人檔案相關狀態和 API 呼叫
  */
+import { apiErrorMessage } from '@/utils/apiError'
 import { defineStore } from 'pinia'
 import { ref, computed } from 'vue'
 import apiClient from '@/api/client'
@@ -46,7 +47,7 @@ export const useProfileStore = defineStore('profile', () => {
         // 檔案不存在是正常情況
         profile.value = null
       } else {
-        error.value = err.response?.data?.detail || '無法取得個人檔案'
+        error.value = apiErrorMessage(err, '無法取得個人檔案')
         throw err
       }
     } finally {
@@ -70,7 +71,7 @@ export const useProfileStore = defineStore('profile', () => {
       profile.value = response.data
       return response.data
     } catch (err) {
-      error.value = err.response?.data?.detail || '建立個人檔案失敗'
+      error.value = apiErrorMessage(err, '建立個人檔案失敗')
       throw err
     } finally {
       loading.value = false
@@ -89,7 +90,7 @@ export const useProfileStore = defineStore('profile', () => {
       profile.value = response.data
       return response.data
     } catch (err) {
-      error.value = err.response?.data?.detail || '更新個人檔案失敗'
+      error.value = apiErrorMessage(err, '更新個人檔案失敗')
       throw err
     } finally {
       loading.value = false
@@ -110,7 +111,7 @@ export const useProfileStore = defineStore('profile', () => {
       profile.value = response.data
       return response.data
     } catch (err) {
-      error.value = err.response?.data?.detail || '更新興趣標籤失敗'
+      error.value = apiErrorMessage(err, '更新興趣標籤失敗')
       throw err
     } finally {
       loading.value = false
@@ -138,7 +139,7 @@ export const useProfileStore = defineStore('profile', () => {
       await fetchProfile()
       return response.data
     } catch (err) {
-      error.value = err.response?.data?.detail || '上傳照片失敗'
+      error.value = apiErrorMessage(err, '上傳照片失敗')
       throw err
     } finally {
       loading.value = false
@@ -157,7 +158,7 @@ export const useProfileStore = defineStore('profile', () => {
       // 重新取得完整檔案以更新照片列表
       await fetchProfile()
     } catch (err) {
-      error.value = err.response?.data?.detail || '刪除照片失敗'
+      error.value = apiErrorMessage(err, '刪除照片失敗')
       throw err
     } finally {
       loading.value = false
@@ -178,7 +179,7 @@ export const useProfileStore = defineStore('profile', () => {
       // 重新取得完整檔案以更新照片列表
       await fetchProfile()
     } catch (err) {
-      error.value = err.response?.data?.detail || '調整順序失敗'
+      error.value = apiErrorMessage(err, '調整順序失敗')
       throw err
     } finally {
       loading.value = false
@@ -197,7 +198,7 @@ export const useProfileStore = defineStore('profile', () => {
       // 重新取得完整檔案以更新照片列表
       await fetchProfile()
     } catch (err) {
-      error.value = err.response?.data?.detail || '設定主頭像失敗'
+      error.value = apiErrorMessage(err, '設定主頭像失敗')
       throw err
     } finally {
       loading.value = false
@@ -217,7 +218,7 @@ export const useProfileStore = defineStore('profile', () => {
       interestTags.value = response.data
       return response.data
     } catch (err) {
-      error.value = err.response?.data?.detail || '無法取得興趣標籤'
+      error.value = apiErrorMessage(err, '無法取得興趣標籤')
       throw err
     } finally {
       loading.value = false

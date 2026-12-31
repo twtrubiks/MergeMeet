@@ -146,6 +146,7 @@
 </template>
 
 <script setup>
+import { apiErrorMessage, errorMessage } from '@/utils/apiError'
 import { ref, computed, onMounted, onUnmounted, nextTick, watch, h } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import {
@@ -297,7 +298,7 @@ const handleDeleteMessage = (messageId) => {
         await chatStore.deleteMessage(messageId)
         message.success('訊息已刪除')
       } catch (error) {
-        message.error(error.message || '刪除失敗')
+        message.error(errorMessage(error, '刪除失敗'))
       }
     }
   })
@@ -331,7 +332,7 @@ const handleBlockUser = () => {
         // 封鎖成功後返回訊息列表
         router.push('/messages')
       } catch (error) {
-        message.error(error.message || '封鎖失敗')
+        message.error(errorMessage(error, '封鎖失敗'))
       }
     }
   })
@@ -362,20 +363,20 @@ const handlePreviewImage = (imageUrl) => {
  * 處理 WebSocket 錯誤訊息（包含內容審核失敗提示）
  */
 const handleWebSocketError = (data) => {
-  const errorMessage = data.message || '操作失敗'
+  const serverMessage = data.message || '操作失敗'
 
   // 檢查是否為內容審核相關錯誤
   if (
-    errorMessage.includes('不當內容') ||
-    errorMessage.includes('已被系統拒絕') ||
-    errorMessage.includes('內容違規') ||
-    errorMessage.includes('審核')
+    serverMessage.includes('不當內容') ||
+    serverMessage.includes('已被系統拒絕') ||
+    serverMessage.includes('內容違規') ||
+    serverMessage.includes('審核')
   ) {
-    message.warning(errorMessage, { duration: 5000 })
-    logger.warn('[Chat.vue] Content moderation error:', errorMessage)
+    message.warning(serverMessage, { duration: 5000 })
+    logger.warn('[Chat.vue] Content moderation error:', serverMessage)
   } else {
-    message.error(errorMessage)
-    logger.error('[Chat.vue] WebSocket error:', errorMessage)
+    message.error(serverMessage)
+    logger.error('[Chat.vue] WebSocket error:', serverMessage)
   }
 }
 
@@ -416,7 +417,7 @@ const handleSendMessage = async (event) => {
     await nextTick()
     scrollToBottom()
   } catch (error) {
-    message.error(error.message || '發送失敗')
+    message.error(errorMessage(error, '發送失敗'))
   }
 }
 
@@ -549,7 +550,7 @@ const enterRoom = async (targetMatchId) => {
     logger.error('[Chat.vue] Failed to enter chat room:', error)
     if (targetMatchId === matchId.value) {
       hasMore.value = false
-      message.error(error.response?.data?.detail || '無法載入聊天記錄')
+      message.error(apiErrorMessage(error, '無法載入聊天記錄'))
     }
   } finally {
     if (targetMatchId === matchId.value) {

@@ -7,6 +7,7 @@
  * - WebSocket 連接由 App.vue 統一管理
  * - 本 Store 只負責聊天業務邏輯和訊息處理器註冊
  */
+import { apiErrorMessage, errorMessage } from '@/utils/apiError'
 import { defineStore } from 'pinia'
 import { ref, computed } from 'vue'
 import apiClient from '@/api/client'
@@ -101,7 +102,7 @@ export const useChatStore = defineStore('chat', () => {
       conversations.value = newConversations
       return newConversations
     } catch (err) {
-      error.value = err.response?.data?.detail || '無法取得對話列表'
+      error.value = apiErrorMessage(err, '無法取得對話列表')
       throw err
     } finally {
       loading.value = false
@@ -162,7 +163,7 @@ export const useChatStore = defineStore('chat', () => {
 
       return response.data
     } catch (err) {
-      error.value = err.response?.data?.detail || '無法取得聊天記錄'
+      error.value = apiErrorMessage(err, '無法取得聊天記錄')
       throw err
     } finally {
       loading.value = false
@@ -187,7 +188,7 @@ export const useChatStore = defineStore('chat', () => {
 
       // 訊息會透過 WebSocket 的 new_message 事件返回並加入到列表中
     } catch (err) {
-      error.value = err.message || '發送訊息失敗'
+      error.value = errorMessage(err, '發送訊息失敗')
       throw err
     }
   }
@@ -258,7 +259,7 @@ export const useChatStore = defineStore('chat', () => {
         }
       }
     } catch (err) {
-      error.value = err.response?.data?.detail || '刪除訊息失敗'
+      error.value = apiErrorMessage(err, '刪除訊息失敗')
       throw err
     }
   }
@@ -281,7 +282,7 @@ export const useChatStore = defineStore('chat', () => {
       logger.debug('[Chat] Image uploaded:', response.data)
       return response.data
     } catch (err) {
-      error.value = err.response?.data?.detail || '上傳圖片失敗'
+      error.value = apiErrorMessage(err, '上傳圖片失敗')
       throw err
     }
   }
@@ -305,7 +306,7 @@ export const useChatStore = defineStore('chat', () => {
       await sendMessage(matchId, content, messageType)
       logger.debug('[Chat] Image message sent:', { matchId, messageType })
     } catch (err) {
-      error.value = err.message || '發送圖片訊息失敗'
+      error.value = errorMessage(err, '發送圖片訊息失敗')
       throw err
     }
   }

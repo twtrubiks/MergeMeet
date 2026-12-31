@@ -713,6 +713,7 @@
 </template>
 
 <script setup>
+import { apiErrorMessage } from '@/utils/apiError'
 import { ref, onMounted, h } from 'vue'
 import { useRouter } from 'vue-router'
 import {
@@ -1275,7 +1276,7 @@ const handleAddWord = async () => {
     await loadModerationStats()
   } catch (error) {
     logger.error('新增敏感詞失敗:', error)
-    message.error(error.response?.data?.detail || '新增失敗')
+    message.error(apiErrorMessage(error, '新增失敗'))
   }
 }
 
@@ -1296,7 +1297,7 @@ const handleUpdateWord = async () => {
     await loadModerationStats()
   } catch (error) {
     logger.error('更新敏感詞失敗:', error)
-    message.error(error.response?.data?.detail || '更新失敗')
+    message.error(apiErrorMessage(error, '更新失敗'))
   }
 }
 
@@ -1472,7 +1473,7 @@ const confirmBanUser = async () => {
     await loadStats()
   } catch (error) {
     logger.error('封禁用戶失敗:', error)
-    message.error(error.response?.data?.detail || '封禁失敗')
+    message.error(apiErrorMessage(error, '封禁失敗'))
   }
 }
 
@@ -1493,7 +1494,7 @@ const handleUnbanUser = (user) => {
         await loadStats()
       } catch (error) {
         logger.error('解封用戶失敗:', error)
-        message.error(error.response?.data?.detail || '解封失敗')
+        message.error(apiErrorMessage(error, '解封失敗'))
       }
     }
   })
@@ -1551,7 +1552,7 @@ const reviewPhoto = async (photoId, status, rejectionReason = null) => {
     await loadPhotoStats()
   } catch (error) {
     logger.error('審核照片失敗:', error)
-    message.error(error.response?.data?.detail || '審核失敗')
+    message.error(apiErrorMessage(error, '審核失敗'))
   }
 }
 

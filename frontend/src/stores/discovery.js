@@ -2,6 +2,7 @@
  * Discovery Store
  * 管理探索與配對相關狀態和 API 呼叫
  */
+import { apiErrorMessage } from '@/utils/apiError'
 import { defineStore } from 'pinia'
 import { ref, computed } from 'vue'
 import apiClient from '@/api/client'
@@ -53,7 +54,7 @@ export const useDiscoveryStore = defineStore('discovery', () => {
 
       return response.data
     } catch (err) {
-      error.value = err.response?.data?.detail || '無法取得候選人列表'
+      error.value = apiErrorMessage(err, '無法取得候選人列表')
       throw err
     } finally {
       loading.value = false
@@ -95,7 +96,7 @@ export const useDiscoveryStore = defineStore('discovery', () => {
     try {
       await apiClient.patch('/profile', patch)
     } catch (err) {
-      error.value = err.response?.data?.detail || '更新偏好失敗'
+      error.value = apiErrorMessage(err, '更新偏好失敗')
       throw err
     }
 
@@ -165,7 +166,7 @@ export const useDiscoveryStore = defineStore('discovery', () => {
       // 候選人移除改由呼叫端在退場動畫結束後呼叫 removeCurrentCandidate()
       return true
     } catch (err) {
-      error.value = err.response?.data?.detail || '操作失敗'
+      error.value = apiErrorMessage(err, '操作失敗')
       throw err
     } finally {
       loading.value = false
@@ -187,7 +188,7 @@ export const useDiscoveryStore = defineStore('discovery', () => {
       await apiClient.delete(`/discovery/pass/${card.user_id}`)
     } catch (err) {
       if (err.response?.status !== 404) {
-        error.value = err.response?.data?.detail || '撤銷失敗'
+        error.value = apiErrorMessage(err, '撤銷失敗')
         throw err
       }
     }
@@ -212,7 +213,7 @@ export const useDiscoveryStore = defineStore('discovery', () => {
       likesYou.value = response.data
       return response.data
     } catch (err) {
-      error.value = err.response?.data?.detail || '無法取得誰喜歡我列表'
+      error.value = apiErrorMessage(err, '無法取得誰喜歡我列表')
       throw err
     } finally {
       likesYouLoading.value = false
@@ -238,7 +239,7 @@ export const useDiscoveryStore = defineStore('discovery', () => {
       matches.value = response.data
       return response.data
     } catch (err) {
-      error.value = err.response?.data?.detail || '無法取得配對列表'
+      error.value = apiErrorMessage(err, '無法取得配對列表')
       throw err
     } finally {
       loading.value = false
@@ -260,7 +261,7 @@ export const useDiscoveryStore = defineStore('discovery', () => {
 
       return true
     } catch (err) {
-      error.value = err.response?.data?.detail || '取消配對失敗'
+      error.value = apiErrorMessage(err, '取消配對失敗')
       throw err
     } finally {
       loading.value = false

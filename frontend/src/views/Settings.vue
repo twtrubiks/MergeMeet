@@ -333,6 +333,7 @@
 </template>
 
 <script setup>
+import { apiErrorMessage } from '@/utils/apiError'
 import { ref, computed, onMounted, onUnmounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { NTabs, NTabPane, useDialog } from 'naive-ui'
@@ -420,7 +421,7 @@ const handleChangePassword = async () => {
     changeSuccess.value = true
     startRedirectCountdown()
   } catch (err) {
-    const detail = err.response?.data?.detail || ''
+    const detail = apiErrorMessage(err, '')
 
     // 區分錯誤類型
     if (detail.includes('當前密碼錯誤')) {
@@ -624,7 +625,7 @@ const handleSavePreferences = async () => {
       preferenceSaveSuccess.value = false
     }, 3000)
   } catch (err) {
-    preferenceError.value = err.response?.data?.detail || '儲存失敗，請稍後再試'
+    preferenceError.value = apiErrorMessage(err, '儲存失敗，請稍後再試')
     console.error('儲存偏好設定錯誤:', err)
   } finally {
     preferenceSaving.value = false

@@ -22,7 +22,15 @@
         :max="99"
         :show="notificationStore.unreadCount > 0"
       >
-        <n-button text class="bell-button">
+        <n-button
+          text
+          class="bell-button"
+          :aria-label="
+            notificationStore.unreadCount > 0
+              ? `通知，${notificationStore.unreadCount} 則未讀`
+              : '通知'
+          "
+        >
           <template #icon>
             <n-icon size="24"><Notifications /></n-icon>
           </template>

@@ -44,7 +44,7 @@
 
         <!-- 用戶選單 -->
         <n-dropdown :options="userMenuOptions" @select="handleUserMenuSelect">
-          <n-button text class="user-menu-btn">
+          <n-button text class="user-menu-btn" aria-label="使用者選單">
             <n-avatar v-if="userAvatar" :src="userAvatar" :size="32" round object-fit="cover" />
             <n-avatar v-else :size="32" round>
               {{ userInitial }}

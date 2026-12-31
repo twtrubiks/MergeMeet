@@ -86,6 +86,7 @@
 </template>
 
 <script setup>
+import { apiErrorMessage } from '@/utils/apiError'
 import { ref, computed, watch } from 'vue'
 import { useSafetyStore } from '@/stores/safety'
 import Icon from '@/components/ui/Icon.vue'
@@ -142,7 +143,7 @@ const handleSubmit = async () => {
       handleClose()
     }, 2000)
   } catch (err) {
-    error.value = err.response?.data?.detail || '舉報失敗，請稍後再試'
+    error.value = apiErrorMessage(err, '舉報失敗，請稍後再試')
   } finally {
     loading.value = false
   }

@@ -13,6 +13,7 @@
  * - 刷新：以 Cookie 中的 refresh token 呼叫 /auth/refresh（見 api/client.js）
  * - 登出：呼叫後端 API 使 Token 失效 + 清除 Cookie + 清除 localStorage
  */
+import { apiErrorMessage } from '@/utils/apiError'
 import { defineStore } from 'pinia'
 import { ref, computed } from 'vue'
 import { authAPI } from '@/api/auth'
@@ -90,7 +91,7 @@ export const useUserStore = defineStore('user', () => {
 
       return true
     } catch (err) {
-      error.value = err.response?.data?.detail || '註冊失敗'
+      error.value = apiErrorMessage(err, '註冊失敗')
       logger.error('註冊錯誤:', err)
       return false
     } finally {
@@ -190,7 +191,7 @@ export const useUserStore = defineStore('user', () => {
       clearTokens()
       return true
     } catch (err) {
-      error.value = err.response?.data?.detail || '刪除帳號失敗'
+      error.value = apiErrorMessage(err, '刪除帳號失敗')
       logger.error('刪除帳號錯誤:', err)
       return false
     } finally {
@@ -233,7 +234,7 @@ export const useUserStore = defineStore('user', () => {
 
       return true
     } catch (err) {
-      error.value = err.response?.data?.detail || '驗證失敗'
+      error.value = apiErrorMessage(err, '驗證失敗')
       logger.error('驗證錯誤:', err)
       return false
     } finally {
@@ -258,7 +259,7 @@ export const useUserStore = defineStore('user', () => {
       await authAPI.resendVerification(user.value.email)
       return true
     } catch (err) {
-      error.value = err.response?.data?.detail || '重新發送失敗'
+      error.value = apiErrorMessage(err, '重新發送失敗')
       logger.error('重新發送錯誤:', err)
       return false
     } finally {
