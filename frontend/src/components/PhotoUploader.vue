@@ -4,87 +4,77 @@
     <p class="hint">上傳最多 6 張照片，拖拽可調整順序，點擊⭐設為主頭像</p>
 
     <!-- 照片網格 -->
-    <draggable
-      v-model="localPhotos"
-      item-key="id"
-      class="photo-grid"
-      :animation="200"
-      ghost-class="photo-ghost"
-      drag-class="photo-dragging"
-      :disabled="reordering"
-      filter=".photo-rejected"
-      @end="handleDragEnd"
-    >
-      <template #item="{ element: photo }">
-        <div
-          class="photo-card"
-          :class="{
-            'photo-pending': photo.moderation_status === 'PENDING',
-            'photo-rejected': photo.moderation_status === 'REJECTED'
-          }"
-        >
-          <!-- 駁回照片的實體檔案已下架，不載入避免破圖（卡片底色 + 遮罩仍完整呈現狀態） -->
-          <img
-            v-if="photo.moderation_status !== 'REJECTED'"
-            :src="photo.url"
-            :alt="'Photo ' + photo.display_order"
-          />
-          <!-- 駁回卡片的操作集中在 rejected-mask（設主頭像後端會拒絕，拖拽也已停用） -->
-          <div v-if="photo.moderation_status !== 'REJECTED'" class="photo-overlay">
-            <button
-              class="btn-delete"
-              title="刪除"
-              aria-label="刪除此照片"
-              @click="handleDelete(photo.id)"
-            >
-              <Icon name="trash" size="sm" decorative />
-            </button>
-            <!-- 審核中的照片不提供手動設主頭像（後端允許，但 UI 引導用戶等審核通過） -->
-            <button
-              v-if="!photo.is_profile_picture && photo.moderation_status !== 'PENDING'"
-              class="btn-set-primary"
-              title="設為主頭像"
-              aria-label="將此照片設為主頭像"
-              @click="handleSetPrimary(photo.id)"
-            >
-              <Icon name="star" size="sm" decorative />
-            </button>
-            <div v-if="photo.is_profile_picture" class="photo-badge">主頭像</div>
-          </div>
-          <!-- 審核狀態標籤（REJECTED 已有整面遮罩呈現狀態與原因，不重複顯示角標） -->
-          <div
-            v-if="photo.moderation_status && photo.moderation_status !== 'REJECTED'"
-            class="moderation-badge"
-            :class="getModerationStatusClass(photo.moderation_status)"
+    <div ref="gridRef" class="photo-grid">
+      <div
+        v-for="photo in localPhotos"
+        :key="photo.id"
+        class="photo-card"
+        :class="{
+          'photo-pending': photo.moderation_status === 'PENDING',
+          'photo-rejected': photo.moderation_status === 'REJECTED'
+        }"
+      >
+        <!-- 駁回照片的實體檔案已下架，不載入避免破圖（卡片底色 + 遮罩仍完整呈現狀態） -->
+        <img
+          v-if="photo.moderation_status !== 'REJECTED'"
+          :src="photo.url"
+          :alt="'Photo ' + photo.display_order"
+        />
+        <!-- 駁回卡片的操作集中在 rejected-mask（設主頭像後端會拒絕，拖拽也已停用） -->
+        <div v-if="photo.moderation_status !== 'REJECTED'" class="photo-overlay">
+          <button
+            class="btn-delete"
+            title="刪除"
+            aria-label="刪除此照片"
+            @click="handleDelete(photo.id)"
           >
-            {{ getModerationStatusText(photo.moderation_status) }}
-          </div>
-          <!-- 待審核遮罩 -->
-          <div v-if="photo.moderation_status === 'PENDING'" class="pending-mask">
-            <span>⏳ 審核中</span>
-          </div>
-          <!-- 被拒絕提示 -->
-          <div v-if="photo.moderation_status === 'REJECTED'" class="rejected-mask">
-            <span>❌ 未通過</span>
-            <small v-if="photo.rejection_reason">{{ photo.rejection_reason }}</small>
-            <div class="rejected-actions">
-              <button class="appeal-btn" @click.stop="openAppealModal(photo)">提出申訴</button>
-              <button
-                class="rejected-delete-btn"
-                aria-label="刪除此照片"
-                @click.stop="handleDelete(photo.id)"
-              >
-                刪除照片
-              </button>
-            </div>
-          </div>
-          <!-- 拖拽提示 -->
-          <div v-if="photo.moderation_status !== 'REJECTED'" class="drag-hint">⋮⋮</div>
+            <Icon name="trash" size="sm" decorative />
+          </button>
+          <!-- 審核中的照片不提供手動設主頭像（後端允許，但 UI 引導用戶等審核通過） -->
+          <button
+            v-if="!photo.is_profile_picture && photo.moderation_status !== 'PENDING'"
+            class="btn-set-primary"
+            title="設為主頭像"
+            aria-label="將此照片設為主頭像"
+            @click="handleSetPrimary(photo.id)"
+          >
+            <Icon name="star" size="sm" decorative />
+          </button>
+          <div v-if="photo.is_profile_picture" class="photo-badge">主頭像</div>
         </div>
-      </template>
-    </draggable>
+        <!-- 審核狀態標籤（REJECTED 已有整面遮罩呈現狀態與原因，不重複顯示角標） -->
+        <div
+          v-if="photo.moderation_status && photo.moderation_status !== 'REJECTED'"
+          class="moderation-badge"
+          :class="getModerationStatusClass(photo.moderation_status)"
+        >
+          {{ getModerationStatusText(photo.moderation_status) }}
+        </div>
+        <!-- 待審核遮罩 -->
+        <div v-if="photo.moderation_status === 'PENDING'" class="pending-mask">
+          <span>⏳ 審核中</span>
+        </div>
+        <!-- 被拒絕提示 -->
+        <div v-if="photo.moderation_status === 'REJECTED'" class="rejected-mask">
+          <span>❌ 未通過</span>
+          <small v-if="photo.rejection_reason">{{ photo.rejection_reason }}</small>
+          <div class="rejected-actions">
+            <button class="appeal-btn" @click.stop="openAppealModal(photo)">提出申訴</button>
+            <button
+              class="rejected-delete-btn"
+              aria-label="刪除此照片"
+              @click.stop="handleDelete(photo.id)"
+            >
+              刪除照片
+            </button>
+          </div>
+        </div>
+        <!-- 拖拽提示 -->
+        <div v-if="photo.moderation_status !== 'REJECTED'" class="drag-hint">⋮⋮</div>
+      </div>
+    </div>
 
-    <!-- 上傳按鈕（獨立於 draggable 外部） -->
+    <!-- 上傳按鈕（獨立於可拖曳的網格外部） -->
     <div v-if="localPhotos.length < 6" class="upload-section">
       <div class="photo-card upload-card" @click="triggerFileInput">
         <div class="upload-icon">
@@ -176,8 +166,9 @@
 </template>
 
 <script setup>
-import { ref, watch } from 'vue'
-import draggable from 'vuedraggable'
+import { apiErrorMessage } from '@/utils/apiError'
+import { ref, watch, onMounted, onBeforeUnmount } from 'vue'
+import Sortable from 'sortablejs'
 import { useProfileStore } from '@/stores/profile'
 import apiClient from '@/api/client'
 import { logger } from '@/utils/logger'
@@ -249,7 +240,7 @@ const handleFileSelect = async (event) => {
       fileInput.value.value = ''
     }
   } catch (err) {
-    error.value = err.response?.data?.detail || '上傳失敗'
+    error.value = apiErrorMessage(err, '上傳失敗')
   } finally {
     uploading.value = false
   }
@@ -278,6 +269,46 @@ const getModerationStatusClass = (status) => {
   }
 }
 
+// SortableJS 直接搬動 DOM，但畫面應由 localPhotos 決定：
+// 放開時先把節點放回原位，再更新陣列，交給 Vue 重新排列
+const gridRef = ref(null)
+let sortable = null
+let nextSiblingBeforeDrag = null
+
+const handleSortEnd = ({ item, from, oldIndex, newIndex }) => {
+  from.insertBefore(item, nextSiblingBeforeDrag)
+  nextSiblingBeforeDrag = null
+  if (oldIndex === newIndex) return
+
+  const next = [...localPhotos.value]
+  const [moved] = next.splice(oldIndex, 1)
+  next.splice(newIndex, 0, moved)
+  localPhotos.value = next
+  handleDragEnd()
+}
+
+onMounted(() => {
+  sortable = Sortable.create(gridRef.value, {
+    animation: 200,
+    draggable: '.photo-card',
+    ghostClass: 'photo-ghost',
+    dragClass: 'photo-dragging',
+    filter: '.photo-rejected',
+    onStart: ({ item }) => {
+      nextSiblingBeforeDrag = item.nextSibling
+    },
+    onEnd: handleSortEnd
+  })
+})
+
+onBeforeUnmount(() => {
+  sortable?.destroy()
+  sortable = null
+})
+
+// 儲存順序期間暫停拖曳，避免連續拖曳造成順序互相覆蓋
+watch(reordering, (busy) => sortable?.option('disabled', busy))
+
 /**
  * 處理拖拽結束
  */
@@ -301,7 +332,7 @@ const handleDragEnd = async () => {
   } catch (err) {
     // 失敗時恢復原順序
     localPhotos.value = [...profileStore.profilePhotos]
-    error.value = err.response?.data?.detail || '調整順序失敗'
+    error.value = apiErrorMessage(err, '調整順序失敗')
     logger.error('[PhotoUploader] Reorder failed:', err)
   } finally {
     reordering.value = false
@@ -322,7 +353,7 @@ const handleDelete = async (photoId) => {
     await profileStore.deletePhoto(photoId)
     emit('photos-changed')
   } catch (err) {
-    error.value = err.response?.data?.detail || '刪除失敗'
+    error.value = apiErrorMessage(err, '刪除失敗')
   }
 }
 
@@ -337,7 +368,7 @@ const handleSetPrimary = async (photoId) => {
     emit('photos-changed')
     logger.debug('[PhotoUploader] Profile picture set successfully')
   } catch (err) {
-    error.value = err.response?.data?.detail || '設定主頭像失敗'
+    error.value = apiErrorMessage(err, '設定主頭像失敗')
     logger.error('[PhotoUploader] Set profile picture failed:', err)
   }
 }
