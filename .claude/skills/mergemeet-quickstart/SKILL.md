@@ -32,6 +32,7 @@ cd backend
 
 # 安裝依賴（首次）
 pip install -r requirements.txt
+pip install -r requirements-test.txt  # 測試相依套件（pytest, httpx, faker）
 pip install -r requirements-dev.txt   # 開發工具（Ruff, pre-commit）
 
 # 安裝 Git pre-commit hooks（首次）

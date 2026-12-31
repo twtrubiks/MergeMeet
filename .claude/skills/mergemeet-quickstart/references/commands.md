@@ -21,6 +21,31 @@ docker exec -it mergemeet_postgres psql -U mergemeet -d mergemeet
 docker exec -it mergemeet_redis redis-cli -a mergemeet_redis123
 ```
 
+### 體驗版（前後端也跑在容器裡）
+
+```bash
+# 啟動：migrate → seed → backend → frontend(nginx)，http://localhost:8080
+docker compose --profile demo up --build
+# 示範帳號 demo@example.com / Demo1234；管理員 admin@example.com / Admin1234（僅供本機）
+
+# 改完程式後重建映像
+docker compose --profile demo up --build -d
+
+# 日誌
+docker compose --profile demo logs -f backend frontend
+
+# 停止（加 -v 連資料庫與上傳檔一起刪）
+docker compose --profile demo down
+
+# 只重跑示範資料（可重複執行）
+docker compose --profile demo run --rm seed
+```
+
+- 與本機開發共用同一個資料庫 `mergemeet`；上傳檔放在 volume `uploads_data`，**不與本機的 `backend/uploads/` 共用**
+  （在另一邊上傳的照片會是破圖，可用 `docker cp backend/uploads/photos/. mergemeet_backend:/data/uploads/photos/` 複製）
+- 後端只能跑一個實例（WebSocket 連線表在行程記憶體內），不要用 `--scale`
+- 日常開發仍建議前後端跑本機，體驗版用來給別人試用或驗證部署設定
+
 ---
 
 ## 資料庫

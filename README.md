@@ -1,13 +1,13 @@
 # 🎉 MergeMeet 交友平台
 
 [![Python](https://img.shields.io/badge/Python-3.13+-blue.svg)](https://www.python.org/)
-[![FastAPI](https://img.shields.io/badge/FastAPI-0.137-green.svg)](https://fastapi.tiangolo.com/)
+[![FastAPI](https://img.shields.io/badge/FastAPI-0.170-green.svg)](https://fastapi.tiangolo.com/)
 [![Vue.js](https://img.shields.io/badge/Vue.js-3.5-brightgreen.svg)](https://vuejs.org/)
 [![Vite](https://img.shields.io/badge/Vite-8.x-purple.svg)](https://vite.dev/)
-[![Pinia](https://img.shields.io/badge/Pinia-3.x-yellow.svg)](https://pinia.vuejs.org/)
+[![Pinia](https://img.shields.io/badge/Pinia-4.x-yellow.svg)](https://pinia.vuejs.org/)
 [![Node.js](https://img.shields.io/badge/Node.js-24+-green.svg)](https://nodejs.org/)
 [![PostgreSQL](https://img.shields.io/badge/PostgreSQL-17-blue.svg)](https://www.postgresql.org/)
-[![PostGIS](https://img.shields.io/badge/PostGIS-3.5-blue.svg)](https://postgis.net/)
+[![PostGIS](https://img.shields.io/badge/PostGIS-3.7-blue.svg)](https://postgis.net/)
 [![Redis](https://img.shields.io/badge/Redis-8-red.svg)](https://redis.io/)
 [![WebSocket](https://img.shields.io/badge/WebSocket-Real--time-orange.svg)](https://developer.mozilla.org/en-US/docs/Web/API/WebSockets_API)
 [![Docker](https://img.shields.io/badge/Docker-Ready-blue.svg)](https://www.docker.com/)
@@ -24,19 +24,19 @@
 |------|------|
 | **版本** | 1.0.0 MVP |
 | **開發進度** | ✅ Week 1-6 已完成 |
-| **代碼規模** | 純程式碼約 37,267 行（後端 7,495 + 前端 18,613 + 測試 11,159），含空行和註釋共 53,279 行 |
+| **代碼規模** | 純程式碼約 42,825 行（後端 7,775 + 前端 18,998 + 測試 16,052），含空行和註釋共 60,849 行 |
 
 ### 技術棧
 
 | 層級 | 技術 | 版本 |
 |------|------|------|
-| **後端** | Python / FastAPI / SQLAlchemy 2.0 Async | 3.13+ |
+| **後端** | Python / FastAPI / SQLAlchemy 2.1 Async | 3.13+ |
 | **前端** | Vue 3 / Composition API | 3.5.x |
-| **路由** | Vue Router | 5.0.x |
-| **狀態管理** | Pinia | 3.0.x |
-| **建置工具** | Vite | 8.0.x |
-| **UI 框架** | Naive UI | 2.44.x |
-| **資料庫** | PostgreSQL + PostGIS | 17 |
+| **路由** | Vue Router | 5.7.x |
+| **狀態管理** | Pinia | 4.1.x |
+| **建置工具** | Vite | 8.4.x |
+| **UI 框架** | Naive UI | 2.45.x |
+| **資料庫** | PostgreSQL + PostGIS | 17 / 3.7 |
 | **快取** | Redis | 8.x |
 | **即時通訊** | WebSocket | - |
 
@@ -68,11 +68,42 @@
 
 ## 🚀 快速開始
 
-### 前置需求
+### 方式一：Docker 體驗版（只需要 Docker）
+
+想先看看成品，不必安裝 Python 和 Node.js：
+
+```bash
+docker compose --profile demo up --build
+```
+
+啟動後打開 <http://localhost:8080>，用示範帳號登入：
+
+| 身分 | Email | 密碼 | 入口 |
+|------|-------|------|------|
+| 示範帳號 | `demo@example.com` | `Demo1234` | <http://localhost:8080/login> |
+| 管理員 | `admin@example.com` | `Admin1234` | <http://localhost:8080/admin/login> |
+
+這個指令會依序執行資料庫 migration、建立示範資料、啟動後端，最後啟動前端（nginx 提供靜態檔，並把 `/api`、`/ws`、`/uploads` 轉給後端）。示範資料包含 30 個假用戶、5 個已經喜歡示範帳號的人，以及 2 段現成的對話（示範帳號已和 `user06@example.com`、`user07@example.com` 配對）；另外 30 個假用戶（`user01@example.com` ～ `user30@example.com`，密碼同為 `Demo1234`）可以用無痕視窗登入，自己和自己聊天。寄出的信件（驗證碼、重置密碼）在 Mailpit <http://localhost:8025> 查看。
+
+- 換連接埠：`DEMO_PORT=9000 docker compose --profile demo up --build`
+- 停止：`docker compose --profile demo down`；加上 `-v` 會連同資料庫與上傳的照片一起刪除
+- 示範資料腳本可重複執行，已存在的帳號不會被更動
+
+> ⚠️ **體驗版僅供本機使用。** 示範帳號的密碼是公開的，JWT 密鑰與資料庫密碼也都是開發預設值，
+> 連接埠只綁在 `127.0.0.1`。請不要把它直接放到公開的網路上。
+>
+> 體驗版和下面的本機開發共用同一個資料庫（`mergemeet`）。如果你本機已有開發資料，示範帳號會加進同一個資料庫裡。
+> 但**上傳的照片不共用**：體驗版存在 volume `uploads_data`，本機開發存在 `backend/uploads/`。
+> 在其中一邊上傳的照片，另一邊會顯示成破圖。需要時可以手動複製過去：
+> `docker cp backend/uploads/photos/. mergemeet_backend:/data/uploads/photos/`
+
+### 方式二：本機開發
+
+#### 前置需求
 
 - Docker & Docker Compose
 - Python 3.13+
-- Node.js 24+
+- Node.js 24.15+（建議 24.24，`frontend/.nvmrc` 已指定，可直接 `nvm use`）
 
 ### 手動設置
 
@@ -96,9 +127,9 @@ python3 -m venv venv
 source venv/bin/activate
 
 # 安裝依賴
-pip install -r requirements.txt
-pip install -r requirements-test.txt
-pip install -r requirements-dev.txt   # 開發工具（Ruff, pre-commit）
+pip install -r requirements.txt        # 執行所需
+pip install -r requirements-test.txt   # 測試（pytest、httpx、faker）
+pip install -r requirements-dev.txt    # 開發工具（Ruff, pre-commit）
 
 # 安裝 Git pre-commit hooks（首次設置）
 pre-commit install
@@ -140,8 +171,8 @@ cd backend && pytest -v --cov=app    # 後端測試
 cd frontend && npm run test          # 前端測試
 ```
 
-- 後端測試: 498 個（覆蓋率約 68%，目標 >80%）
-- 前端測試: 86 個（Vitest）
+- 後端測試: 858 個（覆蓋率約 68%，目標 >80%）
+- 前端測試: 167 個（Vitest）
 
 ## 📊 專案結構
 
@@ -160,7 +191,8 @@ mergemeet/
 │   ├── alembic/              # 資料庫遷移
 │   ├── tests/                # pytest 測試
 │   ├── uploads/              # 檔案上傳
-│   └── scripts/              # 初始化腳本
+│   ├── scripts/              # 初始化腳本（興趣標籤、示範資料）
+│   └── Dockerfile            # 後端映像
 │
 ├── frontend/                 # 前端 Vue 3 應用
 │   └── src/
@@ -174,7 +206,7 @@ mergemeet/
 │       └── router/           # Vue Router
 │
 ├── docs/                     # 專案文檔
-└── docker-compose.yml        # Docker 配置
+└── docker-compose.yml        # 基礎設施；加上 --profile demo 可啟動整套體驗版
 ```
 
 ## 🔧 開發工具

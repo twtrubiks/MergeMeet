@@ -5,6 +5,7 @@
 ## 目錄
 
 - [PostGIS 問題](#postgis-問題)
+- [升級 PostGIS 映像後出現 collation 警告](#升級-postgis-映像後出現-collation-警告)
 - [Alembic 遷移問題](#alembic-遷移問題)
 - [連接池問題](#連接池問題)
 
@@ -35,6 +36,24 @@ docker exec -it mergemeet_postgres psql -U mergemeet -d mergemeet -c \
 # 啟用 PostGIS 擴展
 docker exec -it mergemeet_postgres psql -U mergemeet -d mergemeet -c \
   "CREATE EXTENSION IF NOT EXISTS postgis;"
+```
+
+---
+
+## 升級 PostGIS 映像後出現 collation 警告
+
+### 問題：`database "mergemeet" has a collation version mismatch`
+
+**原因**：映像從 `postgis/postgis:17-3.5` 換成 `17-3.7` 後，容器內 glibc 的排序規則版本改變，
+但沿用的是舊 volume 裡的資料。
+
+**解決**（每個資料庫各做一次；全新的 volume 不需要）：
+
+```bash
+for db in mergemeet mergemeet_test postgres template1; do
+  docker exec mergemeet_postgres psql -U mergemeet -d "$db" -c "REINDEX DATABASE \"$db\""
+  docker exec mergemeet_postgres psql -U mergemeet -d "$db" -c "ALTER DATABASE \"$db\" REFRESH COLLATION VERSION"
+done
 ```
 
 ---

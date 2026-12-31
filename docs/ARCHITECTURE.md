@@ -86,17 +86,17 @@
 | 技術 | 版本 | 用途 | 狀態 |
 |------|------|------|------|
 | **Python** | 3.13+ | 主要開發語言 | ✅ |
-| **FastAPI** | 0.137+ | Web 框架 | ✅ |
-| **SQLAlchemy** | 2.0 | ORM（Async） | ✅ |
+| **FastAPI** | 0.170+ | Web 框架 | ✅ |
+| **SQLAlchemy** | 2.1 | ORM（Async） | ✅ |
 | **PostgreSQL** | 17 | 主資料庫 | ✅ |
-| **PostGIS** | 3.5+ | 地理位置查詢 | ✅ |
+| **PostGIS** | 3.7 | 地理位置查詢 | ✅ |
 | **Redis** | 8.x | 快取/Session/登入限制 | ✅ 核心多服務已整合（含內存回退模式） |
-| **Pydantic** | 2.13+ | 資料驗證 | ✅ |
+| **Pydantic** | 2.14+ | 資料驗證 | ✅ |
 | **JWT** | PyJWT | 認證機制 | ✅ |
-| **aiosmtplib** | 5.1+ | Email 發送服務 | ✅ |
+| **aiosmtplib** | 6.0+ | Email 發送服務 | ✅ |
 | **Mailpit** | latest | Email 測試工具（開發） | ✅ |
-| **Alembic** | 1.18+ | 資料庫遷移 | ✅ |
-| **pytest** | 9.1+ | 測試框架 | ✅ |
+| **Alembic** | 1.20+ | 資料庫遷移 | ✅ |
+| **pytest** | 9.2+ | 測試框架 | ✅ |
 | **Ruff** | 由 pre-commit 管理（見 .pre-commit-config.yaml） | Linter + Formatter | ✅ |
 | **pre-commit** | 由 pre-commit 管理（見 .pre-commit-config.yaml） | Git Hook 管理 | ✅ |
 
@@ -106,7 +106,7 @@
 |------|------|------|------|
 | **Vue.js** | 3.x | 前端框架 | ✅ |
 | **Vite** | 8.x | 建構工具 | ✅ |
-| **Pinia** | 3.x | 狀態管理 | ✅ |
+| **Pinia** | 4.x | 狀態管理 | ✅ |
 | **Vue Router** | 5.x | 路由管理 | ✅ |
 | **Axios** | 1.x | HTTP 客戶端 | ✅ |
 | **WebSocket API** | 原生 | 即時通訊 | ✅ |
@@ -318,12 +318,12 @@ MergeMeet 作為交友平台，**地理位置搜索是核心功能**：
 # docker-compose.yml
 services:
   postgres:
-    image: postgis/postgis:17-3.5
+    image: postgis/postgis:17-3.7
 ```
 
 **版本說明**：
 - **PostgreSQL 17**：2024-09 發布，效能優化、JSON_TABLE 支援
-- **PostGIS 3.5**：2024 年發布，支援最新空間函數
+- **PostGIS 3.7**：支援最新空間函數
 - **官方映像**：由 PostGIS 團隊維護，預先安裝擴展
 
 #### 資料類型選擇
@@ -404,11 +404,11 @@ ST_DWithin(
 
 ```txt
 # backend/requirements.txt
-geoalchemy2==0.20.0
+geoalchemy2==0.21.0
 ```
 
 **GeoAlchemy2 功能**：
-- SQLAlchemy 2.0 Async 支援
+- SQLAlchemy 2.x Async 支援
 - 自動類型轉換（WKB ↔ Python）
 - PostGIS 函數映射（`ST_*` → Python 函數）
 
@@ -584,10 +584,69 @@ pytest -m unit              # 特定標記
 - ✅ 重構更安全
 - ✅ 文檔化測試案例
 
+### 9.3 容器化（Docker 體驗版）
+
+日常開發維持「基礎設施跑 Docker、前後端跑本機」的混合模式（熱重載快、pytest 與 pre-commit 都在本機）。
+另外以 compose profile 提供整套跑在容器裡的體驗版：
+
+```bash
+docker compose --profile demo up --build   # http://localhost:8080
+```
+
+```
+瀏覽器 ──▶ frontend (nginx :80，對外 127.0.0.1:8080)
+              ├─ /            靜態檔（Vite 建置產物）
+              ├─ /api/        ─┐
+              ├─ /ws          ─┼─▶ backend (uvicorn :8000，不對外)
+              └─ /uploads/    ─┘        ├─▶ postgres
+                                        ├─▶ redis
+                                        └─▶ mailpit
+```
+
+| 服務 | 說明 |
+|------|------|
+| `migrate` | 執行 `alembic upgrade head` 後結束 |
+| `seed` | 執行 `backend/scripts/seed_demo.py` 建立示範資料後結束（可重複執行） |
+| `backend` | `backend/Dockerfile`；以非 root 身分執行，上傳檔與隔離區放在 `/data`（volume `uploads_data`） |
+| `frontend` | `frontend/Dockerfile`（Node 建置 → nginx）；設定見 `frontend/nginx.conf` |
+
+啟動順序由 `depends_on` 的條件控制：postgres 健康 → migrate 完成 → seed 完成 → backend 健康 → frontend。
+
+**設計重點：**
+- **後端只能有一個實例、一個 worker。** WebSocket 連線表存在行程記憶體內，多個行程之間訊息互不相通；
+  要水平擴展需先改用 Redis Pub/Sub 轉送
+- **前端不需要任何建置時環境變數。** 程式一律用同源相對路徑（`/api`、`/ws`、`/uploads`），由 nginx 轉發
+- **真實用戶 IP。** nginx 以連線來源 IP 覆寫 `X-Forwarded-For`，uvicorn 以 `--proxy-headers` 採用，
+  速率限制才不會把所有人算成同一個 IP。後端不對外開放連接埠，只有同一個 compose 網路的 nginx 連得到
+- **這是體驗版，不是正式部署。** 沒有 HTTPS，密鑰與密碼都是開發預設值，示範帳號密碼公開。
+  正式部署至少要：設定 `ENVIRONMENT=production`（會強制 Cookie Secure 與自訂 `SECRET_KEY`）、
+  更換資料庫與 Redis 密碼、在 nginx 前加上 TLS、不執行 `seed`
+
+### 9.4 升級注意事項
+
+**PostGIS 映像 17-3.5 → 17-3.7（既有資料庫 volume）**
+
+新映像的作業系統較新，glibc 的排序規則版本跟著改變。沿用舊 volume 啟動後，PostgreSQL 會出現
+`collation version mismatch` 警告，文字索引的順序可能與新規則不一致。升級後請對每個資料庫執行一次：
+
+```bash
+for db in mergemeet mergemeet_test postgres template1; do
+  docker exec mergemeet_postgres psql -U mergemeet -d "$db" -c "REINDEX DATABASE \"$db\""
+  docker exec mergemeet_postgres psql -U mergemeet -d "$db" -c "ALTER DATABASE \"$db\" REFRESH COLLATION VERSION"
+done
+```
+
+全新建立的 volume（或 `docker compose down -v` 後重建）不需要這個步驟。
+
+**後端測試相依套件**
+
+pytest、httpx、faker 等已從 `requirements.txt` 移到 `requirements-test.txt`（正式映像不再安裝測試套件）。
+本機開發請兩個都裝：`pip install -r requirements.txt -r requirements-test.txt`。
+
 ---
 
-**文檔版本：** 2.8.0
-**最後更新：** 2025-12-26
+**文檔版本：** 2.9.0
+**最後更新：** 2026-12-31
 **維護者：** MergeMeet Development Team
 
 ---

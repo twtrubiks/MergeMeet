@@ -40,7 +40,7 @@
 | 誰喜歡我 | `GET /api/discovery/likes-you`（免費開放；排除已喜歡／已配對／雙向封鎖／24h 內跳過） | LikesYou.vue（`/likes-you`） | ✅ |
 | 空池放寬建議 | `GET /api/discovery/expand-suggestions`（距離 ×2、年齡 ±5 試算「+N 位」，後端不自動改偏好） | Discovery.vue 空池一鍵套用 → `PATCH /api/profile` | ✅ |
 | 已喜歡我優先曝光 | `LIKED_ME_SORT_BONUS=15`，豁免 `MIN_MATCH_SCORE`，只影響排序不外洩（matching_service.py） | 卡片不透露（刻意） | ✅ |
-| 每日 like 上限 | `FREE_DAILY_LIKE_LIMIT=50`，Redis 原子計數，超限回 HTTP 429（discovery.py:61,408,440） | Discovery.vue | ✅ |
+| 每日 like 上限 | `FREE_DAILY_LIKE_LIMIT=50`，Redis 原子計數，超限回 HTTP 429 | Discovery.vue | ✅ |
 | 配對列表 | `GET /api/discovery/matches`（含 `distance_km`、`common_interests`、`last_active`） | Matches.vue（距離／共同興趣／在線狀態） | ✅ |
 
 ## 聊天系統
@@ -68,7 +68,7 @@
 | 審核日誌/統計 | `GET /api/moderation/logs`、`GET /api/moderation/stats` | AdminDashboard | ✅ |
 | 申訴 appeals | `POST /api/moderation/appeals`、`GET /api/moderation/appeals\|appeals/my`、`POST /api/moderation/appeals/{id}/review`（照片申訴通過自動還原上架＋退信任分；同一內容限申訴一次） | AdminDashboard 申訴管理分頁 | ✅ |
 | 信任分數系統 | `services/trust_score.py` + 每日恢復 `trust_score_recovery.py` + 配對加權 `matching_service.py` | — | ✅ |
-| 帳號刪除 30 天寬限 | `POST /api/auth/delete-account`（auth.py:923）+ `services/account_cleanup.py` | Settings | ✅ |
+| 帳號刪除 30 天寬限 | `POST /api/auth/delete-account`+ `services/account_cleanup.py` | Settings | ✅ |
 
 ## 通知系統
 
@@ -84,9 +84,9 @@
 | 統計數據 | `GET /api/admin/stats` | AdminDashboard | ✅ |
 | 舉報處理 | `GET/POST /api/admin/reports` | AdminDashboard | ✅ |
 | 照片審核 | `GET/POST /api/admin/photos/*`（pending/stats/{id}/review，駁回入隔離區；隔離照片預覽 `GET /api/admin/photos/quarantine/{user_id}/{filename}`） | AdminDashboard | ✅ |
-| 用戶管理 | `GET /api/admin/users`（admin.py:270） | AdminDashboard | ✅ |
-| 封禁/解封 | `POST /api/admin/users/ban\|unban`（admin.py:368,409） | AdminDashboard | ✅ |
-| 信任分數歷史 | `GET /api/admin/users/{user_id}/trust-logs`（admin.py:330） | AdminDashboard「信任分數歷史」Modal | ✅ |
+| 用戶管理 | `GET /api/admin/users` | AdminDashboard | ✅ |
+| 封禁/解封 | `POST /api/admin/users/ban\|unban` | AdminDashboard | ✅ |
+| 信任分數歷史 | `GET /api/admin/users/{user_id}/trust-logs` | AdminDashboard「信任分數歷史」Modal | ✅ |
 
 ---
 

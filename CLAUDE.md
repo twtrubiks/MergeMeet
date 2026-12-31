@@ -33,7 +33,7 @@ cd frontend && npm run dev
 | Skill | 用途 |
 |-------|------|
 | **api-routing-standards** | API 路由規則 - 強制「無尾隨斜線」以防止 404 錯誤 |
-| **backend-dev-fastapi** | FastAPI + SQLAlchemy 2.0 Async 開發模式 |
+| **backend-dev-fastapi** | FastAPI + SQLAlchemy 2.1 Async 開發模式 |
 | **frontend-dev-vue3** | Vue 3 Composition API + Pinia 開發模式 |
 | **mergemeet-quickstart** | 完整開發流程、指令和故障排除 |
 | **project-audit** | 專案健康檢查 - 功能完整性和一致性 |
@@ -112,6 +112,9 @@ cd frontend && npm run format         # 前端格式化
 
 # 重置
 docker compose down -v && docker compose up -d
+
+# 整套跑在容器裡的體驗版（http://localhost:8080，示範帳號見 README）
+docker compose --profile demo up --build
 ```
 
 完整指令列表請使用 **Skill: mergemeet-quickstart**

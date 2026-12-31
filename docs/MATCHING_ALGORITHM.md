@@ -294,8 +294,8 @@ MIN_MATCH_SCORE = 15.0  # 最低配對分數門檻
 LIKED_ME_SORT_BONUS = 15.0  # 只影響排序，不寫進回傳的 match_score
 ```
 
-1. **DB 掃描順序排前**：`ORDER BY CASE(EXISTS likes) , user_id`——browse 是分批掃描、湊滿 limit 就停，
-   若不在 SQL 層排前，排在後面批次的人永遠撈不到
+1. **排序在資料庫完成**：配對分數由 SQL 對整個候選池計算後才 `ORDER BY ... LIMIT`，
+   不會因為候選人排在後面而撈不到
 2. **豁免 `MIN_MATCH_SCORE`**
 3. **排序加 +15**：保守加分而非強制置頂，避免低品質暗戀者洗版整個卡堆
 
@@ -448,12 +448,10 @@ GET /api/discovery/expand-suggestions
    a. 取得用戶檔案和偏好設定
    b. PostGIS 地理查詢（距離篩選）
    c. 排除已互動用戶（喜歡、配對、封鎖、跳過）
-   d. 取 limit × 3 個候選人，已喜歡我的人排在掃描順序最前
-      （候選人不足時會分批續撈，每批 limit×3，最多 10 批）
-   e. 計算每個候選人的配對分數與共同興趣（common_interests）
-   f. 門檻過濾（已喜歡我的豁免；低分者另存，合格池空時作為放寬結果）
-   g. 依排序分數（match_score + 已喜歡我 +15）排序
-   h. 返回 top limit 個
+   d. 在資料庫內對「整個候選池」計算配對分數（_match_score_sql，與 calculate_match_score 同一套規則）
+   e. 門檻過濾（已喜歡我的豁免）；合格池為空時改回傳低分者作為放寬結果
+   f. 依排序分數（match_score + 已喜歡我 +15）排序，取 top limit 個
+   g. 對取回的這幾筆計算要顯示的配對分數與共同興趣（common_interests）
 
 3. 前端顯示:
    - 卡片堆疊（顯示前 3 張）

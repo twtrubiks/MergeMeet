@@ -21,7 +21,7 @@
 ### 1.1 啟動開發環境
 
 ```bash
-# 1. 啟動資料庫和 Redis
+# 1. 啟動資料庫、Redis 和 Mailpit
 docker compose up -d
 
 # 2. 啟動後端（新終端）
@@ -40,6 +40,7 @@ npm run dev
 | 後端 API | http://localhost:8000/health | `status: healthy` JSON 回應 |
 | API 文檔 | http://localhost:8000/docs | Swagger UI |
 | 前端應用 | http://localhost:5173 | Vue 應用 |
+| Mailpit | http://localhost:8025 | 收信匣（註冊驗證碼、重置密碼信） |
 
 ### 1.3 瀏覽器要求
 
@@ -67,7 +68,10 @@ npm run dev
 | Carol | carol@example.com | Password123 | 女性 |
 | David | david@example.com | Password123 | 男性 |
 
-> **注意**: 密碼必須包含至少一個大寫字母。如果帳號不存在，需要先自行註冊。
+> **注意**: 密碼必須包含至少一個大寫字母。如果帳號不存在，需要先自行註冊，並完成 Email 驗證。
+>
+> 不想自己註冊的話，可以改用 Docker 體驗版的示範帳號（`demo@example.com`、`user01`～`user30@example.com`，
+> 密碼皆為 `Demo1234`；`demo` 已和 `user06`、`user07` 配對），見 README「Docker 體驗版」。
 
 ### 測試資料範例
 
@@ -94,17 +98,18 @@ npm run dev
    ```text
    Email: test_user@example.com
    密碼: TestPass123!
-   姓名: 測試用戶
-   性別: 男性
+   確認密碼: TestPass123!
    生日: 1995-06-15
    ```
 
 3. 點擊「註冊」
+4. 到 Mailpit（http://localhost:8025）找到驗證信，在驗證頁輸入 6 位數驗證碼
 
 **預期結果：**
 
-- 註冊成功，自動跳轉
-- Network: `POST /api/auth/register` 返回 `201`
+- 註冊成功，自動跳轉到 `/verify-email`
+- Network: `POST /api/auth/register` 返回 `201`、`POST /api/auth/verify-email` 返回 `200`
+- 驗證完成前，個人檔案、探索、聊天等 API 一律回 `403`（`EMAIL_NOT_VERIFIED`）
 
 #### 測試案例：用戶登入
 
@@ -125,17 +130,18 @@ npm run dev
 #### 測試案例：建立/編輯個人檔案
 
 1. 訪問 http://localhost:5173/profile
-2. 填寫：顯示名稱、性別、個人簡介、地理位置
-3. 點擊「儲存」
+2. 第一步填寫：顯示名稱、性別、個人簡介、地理位置，點擊「下一步」
+3. 第二步上傳照片、第三步選擇興趣，最後點擊「完成」
 
 **預期結果：**
 
 - Network: `POST /api/profile` 返回 `201` 或 `PATCH /api/profile` 返回 `200`
+- 編輯既有檔案時，第一步按「下一步」就會儲存基本資料；顯示名稱或簡介含敏感詞會停在第一步並顯示錯誤
 
 #### 測試案例：上傳照片
 
 1. 在個人檔案頁面點擊「上傳照片」
-2. 選擇 1-6 張照片（JPG/PNG，< 5MB）
+2. 選擇 1-6 張照片（JPG/PNG/GIF/WebP，< 5MB）
 3. 上傳
 
 **預期結果：**
@@ -405,7 +411,8 @@ curl -H "Authorization: Bearer $TOKEN" \
 2. Network 檢查 `/api/discovery/matches` 狀態碼：
    - `200` ✅ 正常
    - `401` ❌ Token 失效
-   - `307` ❌ URL 格式錯誤（檢查尾隨斜線）
+   - `403` ❌ Email 尚未驗證
+   - `404` ❌ URL 格式錯誤（檢查尾隨斜線）
 
 **解決：** 重新登入或 `localStorage.clear()`
 
@@ -434,16 +441,16 @@ curl -H "Authorization: Bearer $TOKEN" \
 
 ---
 
-### 問題 4：307 重定向錯誤
+### 問題 4：API 回 404（尾隨斜線）
 
-**原因：** API URL 尾隨斜線格式錯誤
+**原因：** API URL 多了尾隨斜線。後端設定 `redirect_slashes=False`，不會自動轉址，直接回 `404`
 
 **確認：**
 
 - ✅ 正確: `/api/profile`
 - ❌ 錯誤: `/api/profile/`
 
-**解決：** 清除瀏覽器快取
+**解決：** 移除呼叫端網址結尾的 `/`
 
 ---
 
@@ -452,7 +459,7 @@ curl -H "Authorization: Bearer $TOKEN" \
 **可能原因：**
 
 - 檔案過大（> 5MB）
-- 格式不支援（只支援 JPG/PNG）
+- 格式不支援（只支援 JPG/PNG/GIF/WebP，且會檢查實際檔案內容）
 - 已達 6 張上限
 
 **解決：** 壓縮圖片或刪除舊照片

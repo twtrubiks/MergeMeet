@@ -23,6 +23,11 @@ MergeMeet 支援兩種認證方式，優先使用 HttpOnly Cookie 提供更高�
 - 觸發時機：API 回 401 時（axios 攔截器）與進入需認證路由時（router guard），共用刷新 Mutex 避免 Token Rotation 競態
 - Refresh Token 每次刷新即輪換，舊 Token 加入黑名單
 
+**Cookie 的 Secure 旗標（`COOKIE_SECURE`）：**
+- 未設定時依環境決定：`ENVIRONMENT=production` 為 `true`（Cookie 只經 HTTPS 傳送），其餘為 `false`
+- `ENVIRONMENT=production` 又明確設成 `false` 時，後端拒絕啟動——認證 Cookie 若能經 HTTP 明文傳送，同網段即可竊取登入狀態
+- 本機以 `http://localhost` 開發時請維持不設定
+
 **技術實現位置：**
 - Cookie 工具: `backend/app/core/cookie_utils.py`
 - CSRF 驗證: `backend/app/core/dependencies.py`（`get_current_user`）
@@ -148,11 +153,13 @@ MergeMeet 支援兩種認證方式，優先使用 HttpOnly Cookie 提供更高�
    - 已驗證的 Email 重新發送也返回成功（不洩露驗證狀態）
    - 防止攻擊者透過錯誤訊息探測有效 Email
 
-3. **密碼重置後 Token 全局失效**
-   - 密碼變更後使該用戶所有現有 Token 失效
-   - 使用 Redis 記錄失效時間戳（TTL: 7 天）
-   - Token 驗證時檢查 `iat` 是否早於失效時間
-   - 文件: `backend/app/services/token_invalidator.py`
+3. **撤銷用戶的所有登入狀態**
+   - 觸發時機：修改密碼、重置密碼、刪除帳號、管理員封禁（含舉報審核的封禁處分）
+   - 使該用戶所有現有 Access / Refresh Token 失效，並以 1008 關閉其所有 WebSocket 連線
+   - 使用 Redis 記錄失效時間戳（TTL 為 Refresh Token 效期 + 1 天，確保涵蓋所有尚未過期的 Token）
+   - 驗證 Access Token 與換發 Token（`/api/auth/refresh`）時都會檢查 `iat` 是否早於失效時間
+   - 修改密碼的當前裝置另將手上的 Token 加入黑名單並清除 Cookie，需以新密碼重新登入
+   - 文件: `backend/app/services/session.py`、`backend/app/services/token_invalidator.py`
 
 4. **最小權限原則**
    - 普通用戶無法查看其他用戶的完整 email
@@ -195,6 +202,31 @@ MergeMeet 支援兩種認證方式，優先使用 HttpOnly Cookie 提供更高�
      高頻打字事件因此無需逐次查詢 DB
    - 防止非成員對任意配對偽造打字狀態
    - 文件: `backend/app/api/websocket.py`
+
+4. **已讀回條（read_receipt）**
+   - 標記前驗證發送者為配對成員，非成員無法把別人的訊息標為已讀
+
+### 圖片訊息內容驗證
+
+- 圖片／GIF 訊息的內容只接受「本站上傳到該配對的檔案路徑」：
+  `/uploads/chat/{match_id}/{uuid}.jpg|gif`（及其縮圖），其餘一律拒絕
+- 防止把任意外部網址當成圖片送出——對方一打開聊天室就會向該網址發出請求，洩漏 IP 與上線時間
+- 前端顯示時再檢查一次，非 `/uploads/` 開頭的圖片網址不會載入
+- 文件: `backend/app/api/websocket.py`（`_validate_image_content`）、`frontend/src/components/chat/MessageBubble.vue`
+
+### 多裝置／多分頁連線
+
+- 同一用戶可同時有多條連線（多個分頁或裝置），各自獨立；關掉其中一條不影響其他連線
+- 聊天室成員資格以「連線」為單位，離開或斷線只移除該條連線
+- 撤銷登入狀態時（改密碼、封禁等）一次關閉該用戶的所有連線
+- 文件: `backend/app/websocket/manager.py`
+
+### 圖片上傳驗證
+
+- 上傳的檔案以 Pillow 實際解碼驗證，不信任副檔名與 `Content-Type`；只接受 JPEG / PNG / GIF / WebP
+- 像素總數上限 5,000 萬，超過即拒絕（防止小檔案解壓後耗盡記憶體的「解壓縮炸彈」）
+- 個人照片與聊天圖片共用同一套檢查
+- 文件: `backend/app/services/file_storage.py`（`inspect_image`）
 
 ---
 
@@ -282,7 +314,9 @@ MergeMeet 使用信任分數系統自動追蹤用戶行為，維護平台安全�
 - [x] 輸入長度限制
 - [x] 登入失敗次數限制（Redis，5 次/15 分鐘）
 - [x] 驗證碼暴力破解防護（Redis，5 次/15 分鐘）
-- [x] 密碼重置後 Token 全局失效（Redis）
+- [x] 改密碼／重置密碼／刪除帳號／封禁後撤銷所有登入狀態（Token 全局失效 + 關閉 WebSocket）
+- [x] 正式環境強制 Cookie Secure 旗標
+- [x] 圖片訊息網址白名單、上傳圖片實際解碼驗證與像素上限
 - [x] Email 枚舉防護
 - [x] 驗證碼使用加密安全隨機數生成（secrets.choice）
 - [x] 信任分數系統（自動行為監控 + 功能限制）
