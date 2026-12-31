@@ -49,6 +49,7 @@ async def normal_user(test_db: AsyncSession) -> User:
         date_of_birth=date(1990, 1, 1),
         is_active=True,
         is_admin=False,
+        email_verified=True,
     )
     test_db.add(user)
     await test_db.commit()

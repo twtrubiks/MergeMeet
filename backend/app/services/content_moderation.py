@@ -502,7 +502,12 @@ class ContentModerationService:
 
     @classmethod
     async def check_profile_content(
-        cls, db: AsyncSession, user_id: uuid.UUID, bio: str = None, interests: list[str] = None
+        cls,
+        db: AsyncSession,
+        user_id: uuid.UUID,
+        bio: str = None,
+        interests: list[str] = None,
+        display_name: str = None,
     ) -> tuple[bool, list[str], str]:
         """
         檢查個人檔案內容
@@ -512,11 +517,13 @@ class ContentModerationService:
             user_id: 用戶 ID
             bio: 個人簡介
             interests: 興趣列表
+            display_name: 顯示名稱（會出現在探索卡片、配對列表與聊天室，比簡介更顯眼）
 
         Returns:
             (is_approved, violations, action): (是否通過, 違規項目列表, 應採取的動作)
         """
-        fields = [("個人簡介", bio)] if bio else []
+        fields = [("顯示名稱", display_name)] if display_name else []
+        fields += [("個人簡介", bio)] if bio else []
         fields += [(f"興趣標籤 '{interest}'", interest) for interest in interests or []]
 
         all_violations = []

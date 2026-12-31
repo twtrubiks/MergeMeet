@@ -8,7 +8,7 @@ from sqlalchemy import and_, desc, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db
-from app.core.dependencies import get_current_admin_user, get_current_user
+from app.core.dependencies import get_current_admin_user, get_current_verified_user
 from app.models.moderation import ContentAppeal, ModerationLog, SensitiveWord
 from app.models.profile import Photo, Profile
 from app.models.user import User
@@ -207,7 +207,7 @@ async def delete_sensitive_word(
 @router.post("/appeals", response_model=ContentAppealResponse, status_code=status.HTTP_201_CREATED)
 async def create_appeal(
     appeal_data: ContentAppealCreate,
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(get_current_verified_user),
     db: AsyncSession = Depends(get_db),
 ):
     """
@@ -264,7 +264,7 @@ async def create_appeal(
 async def get_my_appeals(
     page: int = Query(1, ge=1),
     page_size: int = Query(20, ge=1, le=100),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(get_current_verified_user),
     db: AsyncSession = Depends(get_db),
 ):
     """

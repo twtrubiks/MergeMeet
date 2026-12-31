@@ -15,7 +15,7 @@ from sqlalchemy.orm import selectinload
 
 from app.core.config import settings
 from app.core.database import get_db
-from app.core.dependencies import get_current_admin_user, get_current_user
+from app.core.dependencies import get_current_admin_user, get_current_verified_user
 from app.models.profile import InterestTag, Photo, Profile, check_profile_completeness
 from app.models.user import User
 from app.schemas.profile import (
@@ -46,7 +46,7 @@ def calculate_age(date_of_birth: date) -> int:
 @router.post("", response_model=ProfileResponse, status_code=status.HTTP_201_CREATED)
 async def create_profile(
     request: ProfileCreateRequest,
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(get_current_verified_user),
     db: AsyncSession = Depends(get_db),
 ):
     """
@@ -62,20 +62,12 @@ async def create_profile(
     if existing_profile:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="個人檔案已存在")
 
-    # 內容審核：檢查個人簡介
-    if request.bio:
-        is_approved, violations, action = await ContentModerationService.check_profile_content(
-            db=db, user_id=current_user.id, bio=request.bio
-        )
-        if not is_approved:
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail={
-                    "message": "個人簡介包含不當內容",
-                    "violations": violations,
-                    "action": action,
-                },
-            )
+    # 內容審核：檢查顯示名稱與個人簡介
+    is_valid, status_code, error = await _validate_profile_text(
+        db, current_user.id, request.display_name, request.bio
+    )
+    if not is_valid:
+        raise HTTPException(status_code=status_code, detail=error)
 
     # 建立檔案
     new_profile = Profile(
@@ -122,7 +114,7 @@ async def create_profile(
 
 @router.get("", response_model=ProfileResponse)
 async def get_my_profile(
-    current_user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)
+    current_user: User = Depends(get_current_verified_user), db: AsyncSession = Depends(get_db)
 ):
     """取得自己的個人檔案"""
     result = await db.execute(
@@ -144,30 +136,35 @@ async def get_my_profile(
 # ========== update_profile 輔助函數 ==========
 
 
-async def _validate_bio_content(
-    db: AsyncSession, user_id: uuid.UUID, bio: str | None
+async def _validate_profile_text(
+    db: AsyncSession, user_id: uuid.UUID, display_name: str | None, bio: str | None
 ) -> tuple[bool, int, str | dict]:
-    """驗證個人簡介內容
+    """內容審核：顯示名稱與個人簡介
+
+    顯示名稱會出現在探索卡片、配對列表與聊天室，和簡介一樣要過敏感詞檢查。
 
     Args:
         db: 資料庫 session
         user_id: 用戶 ID
-        bio: 個人簡介內容
+        display_name: 顯示名稱（None 表示本次未修改）
+        bio: 個人簡介內容（None 表示本次未修改）
 
     Returns:
         (is_valid, status_code, error_detail)
     """
-    if bio is None:
+    if not display_name and not bio:
         return True, 0, ""
 
     is_approved, violations, action = await ContentModerationService.check_profile_content(
-        db=db, user_id=user_id, bio=bio
+        db=db, user_id=user_id, bio=bio, display_name=display_name
     )
     if not is_approved:
+        only_name = all(v.startswith("顯示名稱") for v in violations)
+        message = "顯示名稱包含不當內容" if only_name else "個人簡介包含不當內容"
         return (
             False,
             status.HTTP_400_BAD_REQUEST,
-            {"message": "個人簡介包含不當內容", "violations": violations, "action": action},
+            {"message": message, "violations": violations, "action": action},
         )
     return True, 0, ""
 
@@ -256,7 +253,7 @@ def _build_profile_response(profile: Profile, age: int) -> ProfileResponse:
 @router.patch("", response_model=ProfileResponse)
 async def update_profile(
     request: ProfileUpdateRequest,
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(get_current_verified_user),
     db: AsyncSession = Depends(get_db),
 ):
     """更新個人檔案"""
@@ -274,7 +271,9 @@ async def update_profile(
         )
 
     # 2. 內容審核
-    is_valid, status_code, error = await _validate_bio_content(db, current_user.id, request.bio)
+    is_valid, status_code, error = await _validate_profile_text(
+        db, current_user.id, request.display_name, request.bio
+    )
     if not is_valid:
         raise HTTPException(status_code=status_code, detail=error)
 
@@ -306,7 +305,7 @@ async def update_profile(
 @router.put("/interests", response_model=ProfileResponse)
 async def update_interests(
     request: UpdateInterestsRequest,
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(get_current_verified_user),
     db: AsyncSession = Depends(get_db),
 ):
     """更新興趣標籤（3-10個）"""
@@ -539,7 +538,7 @@ async def _create_photo_record(
 @router.post("/photos", response_model=PhotoResponse, status_code=status.HTTP_201_CREATED)
 async def upload_photo(
     file: UploadFile = File(...),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(get_current_verified_user),
     db: AsyncSession = Depends(get_db),
 ):
     """上傳照片 - 協調器
@@ -608,7 +607,7 @@ async def upload_photo(
 @router.delete("/photos/{photo_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_photo(
     photo_id: uuid.UUID,
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(get_current_verified_user),
     db: AsyncSession = Depends(get_db),
 ):
     """刪除照片"""
@@ -668,7 +667,7 @@ async def delete_photo(
 @router.put("/photos/order", response_model=list[PhotoResponse])
 async def reorder_photos(
     request: PhotoOrderRequest,
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(get_current_verified_user),
     db: AsyncSession = Depends(get_db),
 ):
     """調整照片順序
@@ -742,7 +741,7 @@ async def reorder_photos(
 @router.put("/photos/{photo_id}/primary", response_model=PhotoResponse)
 async def set_profile_picture(
     photo_id: str,
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(get_current_verified_user),
     db: AsyncSession = Depends(get_db),
 ):
     """設定主頭像

@@ -59,6 +59,13 @@ class TrustScoreService:
         "appeal_approved": +3,
     }
 
+    # 來自「其他帳號」的加分每日上限（次數）。沒有上限的話，開幾個分身帳號互相喜歡、
+    # 配對就能把信任分刷滿，讓「低分排序靠後、低分限制訊息」的機制失效
+    DAILY_AWARD_LIMITS = {
+        "received_like": 3,  # 每日最多 +3
+        "match_created": 2,  # 每日最多 +4
+    }
+
     # 恢復類行為：加分以 DEFAULT_SCORE 為上限，避免違規者輕易恢復高信任狀態
     RECOVERY_ACTIONS = frozenset({"report_rejected", "daily_recovery"})
 
@@ -123,6 +130,37 @@ class TrustScoreService:
         await db.commit()
 
         return row
+
+    @classmethod
+    async def award_from_peer(
+        cls, db: AsyncSession, user_id: uuid.UUID, action: str, peer_id: uuid.UUID
+    ) -> int | None:
+        """因另一位用戶的行為（喜歡、配對）而加分，防止分身帳號互刷
+
+        - 同一位對象的同一種加分終身只算一次（取消配對再配對、封鎖後重新喜歡都不重複計）
+        - 每日加分次數有上限（DAILY_AWARD_LIMITS，以 UTC 日期計）
+
+        以審計日誌為依據，不依賴 Redis，重啟或快取清空後仍然成立。
+
+        Returns:
+            調整後的分數；未加分（重複或已達每日上限）時回傳 None
+        """
+        reason = f"{action}:{peer_id}"
+        day_start = datetime.now(UTC).replace(hour=0, minute=0, second=0, microsecond=0)
+
+        already_awarded, awarded_today = (
+            await db.execute(
+                select(
+                    func.count().filter(TrustScoreLog.reason == reason),
+                    func.count().filter(TrustScoreLog.created_at >= day_start),
+                ).where(TrustScoreLog.user_id == user_id, TrustScoreLog.action == action)
+            )
+        ).one()
+
+        if already_awarded or awarded_today >= cls.DAILY_AWARD_LIMITS[action]:
+            return None
+
+        return await cls.adjust_score(db, user_id, action, reason=reason)
 
     @classmethod
     async def get_score(cls, db: AsyncSession, user_id: uuid.UUID) -> int:

@@ -171,8 +171,8 @@ cd backend && pytest -v --cov=app    # 後端測試
 cd frontend && npm run test          # 前端測試
 ```
 
-- 後端測試: 858 個（覆蓋率約 68%，目標 >80%）
-- 前端測試: 167 個（Vitest）
+- 後端測試: 886 個（覆蓋率約 68%，目標 >80%）
+- 前端測試: 170 個（Vitest）
 
 ## 📊 專案結構
 

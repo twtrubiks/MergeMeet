@@ -55,9 +55,12 @@ onMounted(() => {
 
 // 統一處理登入/登出狀態變化（包含頁面刷新時的初始載入）
 watch(
-  () => userStore.isAuthenticated,
-  async (isAuth) => {
+  () => [userStore.isAuthenticated, !!userStore.user?.email_verified || !!userStore.user?.is_admin],
+  async ([isAuth, canUseApp]) => {
     if (isAuth) {
+      // Email 尚未驗證時後端會拒絕這些請求（403），等驗證完成後這個 watch 會再跑一次
+      if (!canUseApp) return
+
       // 用戶登入時，並行載入 profile 和通知
       await Promise.all([
         profileStore.fetchProfile().catch(() => {

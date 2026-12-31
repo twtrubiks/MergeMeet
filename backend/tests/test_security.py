@@ -54,6 +54,7 @@ def test_token_expiry_counted_from_utc_now(create_token, token_type, lifetime):
     assert claims["type"] == token_type
     assert claims["exp"] == int((FROZEN_NOW + lifetime).timestamp())
     assert claims["iat"] == int(FROZEN_NOW.timestamp())
+    assert claims["iat_ms"] == int(FROZEN_NOW.timestamp() * 1000)
 
 
 def test_access_token_custom_lifetime():

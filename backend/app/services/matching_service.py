@@ -214,6 +214,11 @@ class MatchingService:
         條件：可見、完整、啟用、年齡區間、距離內、性別偏好，
         並排除已喜歡、已配對、已封鎖（雙向）、24h 內跳過的用戶。
 
+        偏好是雙向的：除了「對方符合我的偏好」，也要「我符合對方的偏好」
+        （年齡、性別）。否則推薦出來的人根本不會看到我，喜歡了也不可能配對，
+        白白消耗每日喜歡次數。已經喜歡我的人不受此限——對方已經用行動表態。
+        距離不做反向檢查：對方的距離上限較小時，我放寬自己的距離仍應該看得到對方。
+
         回傳 ``select(Profile)``，呼叫端可再 ``add_columns`` / ``options`` / ``order_by``，
         或包成 subquery 做 count。
         """
@@ -251,6 +256,29 @@ class MatchingService:
                 query = query.where(Profile.gender.in_(["male", "female"]))
             else:
                 query = query.where(Profile.gender == gender_preference)
+
+        # 反向偏好：我也要符合對方的年齡、性別偏好（已喜歡我的人豁免）
+        viewer_birth_date = select(User.date_of_birth).where(User.id == viewer_id).scalar_subquery()
+        viewer_age = func.date_part("year", func.age(viewer_birth_date))
+        candidate_gender_pref = func.coalesce(Profile.gender_preference, "all")
+        accepts_viewer = and_(
+            viewer_age >= func.coalesce(Profile.min_age_preference, 18),
+            viewer_age <= func.coalesce(Profile.max_age_preference, 99),
+            or_(
+                candidate_gender_pref == "all",
+                and_(
+                    candidate_gender_pref == "both",
+                    literal(my_profile.gender in ("male", "female")),
+                ),
+                candidate_gender_pref == my_profile.gender,
+            ),
+        )
+        liked_viewer = exists(
+            select(Like.id).where(
+                Like.from_user_id == Profile.user_id, Like.to_user_id == viewer_id
+            )
+        )
+        query = query.where(or_(liked_viewer, accepts_viewer))
 
         # 排除用戶：已喜歡、已配對、已封鎖（雙向）、24h 內跳過
         # 合併成一個 UNION 子查詢，只做一次 anti-join

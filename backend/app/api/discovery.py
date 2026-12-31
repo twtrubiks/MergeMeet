@@ -40,7 +40,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.core.database import get_db
-from app.core.dependencies import get_current_user
+from app.core.dependencies import get_current_verified_user
 from app.models.match import BlockedUser, Like, Match, Message, Pass
 from app.models.notification import Notification
 from app.models.profile import Profile
@@ -85,7 +85,7 @@ async def _get_browse_profile(db: AsyncSession, user_id: uuid.UUID) -> Profile:
 @router.get("/browse", response_model=list[ProfileCard])
 async def browse_users(
     limit: int = Query(20, ge=1, le=50, description="返回數量"),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(get_current_verified_user),
     db: AsyncSession = Depends(get_db),
 ):
     """
@@ -106,7 +106,7 @@ async def browse_users(
     response_model_exclude_none=True,
 )
 async def get_expand_suggestions(
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(get_current_verified_user),
     db: AsyncSession = Depends(get_db),
 ):
     """
@@ -123,7 +123,7 @@ async def get_expand_suggestions(
 @router.get("/likes-you", response_model=list[ProfileCard])
 async def get_likes_you(
     limit: int = Query(50, ge=1, le=100, description="返回數量"),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(get_current_verified_user),
     db: AsyncSession = Depends(get_db),
 ):
     """誰喜歡我 - 喜歡我但我尚未回應的用戶列表
@@ -584,7 +584,7 @@ async def _refund_daily_like(user_id: uuid.UUID) -> None:
 @router.post("/like/{user_id}", response_model=LikeResponse)
 async def like_user(
     user_id: uuid.UUID,
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(get_current_verified_user),
     db: AsyncSession = Depends(get_db),
 ):
     """喜歡用戶 - 協調器
@@ -641,16 +641,14 @@ async def like_user(
         await _refund_daily_like(liker_id)
         raise
 
-    # 5. 信任分數調整
+    # 5. 信任分數調整（同一對象只算一次、每日有上限，見 TrustScoreService.award_from_peer）
     # 被喜歡者 +1 分
-    await TrustScoreService.adjust_score(db, user_id, "received_like")
-    logger.info(f"Trust score +1 for user {user_id} (received_like)")
+    await TrustScoreService.award_from_peer(db, user_id, "received_like", liker_id)
 
     # 配對成功時：雙方各 +2 分
     if is_match:
-        await TrustScoreService.adjust_score(db, liker_id, "match_created")
-        await TrustScoreService.adjust_score(db, user_id, "match_created")
-        logger.info(f"Trust score +2 for users {liker_id} and {user_id} (match_created)")
+        await TrustScoreService.award_from_peer(db, liker_id, "match_created", user_id)
+        await TrustScoreService.award_from_peer(db, user_id, "match_created", liker_id)
 
     # 6. 發送通知
     await _send_like_notifications(is_match, match_id, liker_id, user_id, db)
@@ -661,7 +659,7 @@ async def like_user(
 @router.post("/pass/{user_id}", response_model=PassResponse)
 async def pass_user(
     user_id: uuid.UUID,
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(get_current_verified_user),
     db: AsyncSession = Depends(get_db),
 ):
     """
@@ -694,7 +692,7 @@ async def pass_user(
 @router.delete("/pass/{user_id}", response_model=RewindResponse)
 async def rewind_pass(
     user_id: uuid.UUID,
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(get_current_verified_user),
     db: AsyncSession = Depends(get_db),
 ):
     """撤銷跳過（Rewind）
@@ -716,7 +714,7 @@ async def rewind_pass(
 
 @router.get("/matches", response_model=list[MatchSummary])
 async def get_matches(
-    current_user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)
+    current_user: User = Depends(get_current_verified_user), db: AsyncSession = Depends(get_db)
 ):
     """
     取得我的所有配對
@@ -847,7 +845,7 @@ async def get_matches(
 @router.delete("/unmatch/{match_id}", response_model=UnmatchResponse)
 async def unmatch(
     match_id: uuid.UUID,
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(get_current_verified_user),
     db: AsyncSession = Depends(get_db),
 ):
     """

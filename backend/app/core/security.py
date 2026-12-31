@@ -100,14 +100,23 @@ def create_access_token(data: dict, expires_delta: timedelta | None = None) -> s
     else:
         expire = datetime.now(UTC) + timedelta(minutes=settings.ACCESS_TOKEN_EXPIRE_MINUTES)
 
-    # iat (issued at) 用於 Token 全局失效檢查（密碼重置後）
+    # iat / iat_ms (issued at) 用於 Token 全局失效檢查（密碼重置後）
     # jti 確保同一秒內簽發的 Token 字串不同，避免黑名單誤封新 Token
-    iat = int(datetime.now(UTC).timestamp())
-    to_encode.update({"exp": expire, "type": "access", "iat": iat, "jti": uuid.uuid4().hex})
+    to_encode.update({"exp": expire, "type": "access", "jti": uuid.uuid4().hex, **_issued_at()})
 
     encoded_jwt = jwt.encode(to_encode, settings.SECRET_KEY, algorithm=settings.ALGORITHM)
 
     return encoded_jwt
+
+
+def _issued_at() -> dict:
+    """簽發時間的 claims
+
+    iat 依 JWT 慣例為秒；iat_ms 是同一時刻的毫秒值，供全局失效比對。
+    只有秒的話，撤銷登入狀態的同一秒內簽發的 Token 無法判斷先後。
+    """
+    now = datetime.now(UTC).timestamp()
+    return {"iat": int(now), "iat_ms": int(now * 1000)}
 
 
 def create_refresh_token(data: dict) -> str:
@@ -123,10 +132,9 @@ def create_refresh_token(data: dict) -> str:
     to_encode = data.copy()
     expire = datetime.now(UTC) + timedelta(days=settings.REFRESH_TOKEN_EXPIRE_DAYS)
 
-    # iat (issued at) 用於 Token 全局失效檢查（密碼重置後）
+    # iat / iat_ms (issued at) 用於 Token 全局失效檢查（密碼重置後）
     # jti 確保同一秒內輪換出的新 Token 與舊 Token 不同，否則舊 Token 進黑名單會連新 Token 一起封掉
-    iat = int(datetime.now(UTC).timestamp())
-    to_encode.update({"exp": expire, "type": "refresh", "iat": iat, "jti": uuid.uuid4().hex})
+    to_encode.update({"exp": expire, "type": "refresh", "jti": uuid.uuid4().hex, **_issued_at()})
 
     encoded_jwt = jwt.encode(to_encode, settings.SECRET_KEY, algorithm=settings.ALGORITHM)
 

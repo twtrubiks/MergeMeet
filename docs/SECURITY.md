@@ -156,8 +156,9 @@ MergeMeet 支援兩種認證方式，優先使用 HttpOnly Cookie 提供更高�
 3. **撤銷用戶的所有登入狀態**
    - 觸發時機：修改密碼、重置密碼、刪除帳號、管理員封禁（含舉報審核的封禁處分）
    - 使該用戶所有現有 Access / Refresh Token 失效，並以 1008 關閉其所有 WebSocket 連線
-   - 使用 Redis 記錄失效時間戳（TTL 為 Refresh Token 效期 + 1 天，確保涵蓋所有尚未過期的 Token）
-   - 驗證 Access Token 與換發 Token（`/api/auth/refresh`）時都會檢查 `iat` 是否早於失效時間
+   - 使用 Redis 記錄失效時間戳（毫秒；TTL 為 Refresh Token 效期 + 1 天，確保涵蓋所有尚未過期的 Token）
+   - 驗證 Access Token 與換發 Token（`/api/auth/refresh`）時比對 Token 的簽發時間（`iat_ms`，毫秒）：
+     失效當下或之前簽發的一律拒絕，同一秒內也分得出先後
    - 修改密碼的當前裝置另將手上的 Token 加入黑名單並清除 Cookie，需以新密碼重新登入
    - 文件: `backend/app/services/session.py`、`backend/app/services/token_invalidator.py`
 
@@ -165,6 +166,21 @@ MergeMeet 支援兩種認證方式，優先使用 HttpOnly Cookie 提供更高�
    - 普通用戶無法查看其他用戶的完整 email
    - 只有管理員可以查看（且經過脫敏）
    - 密碼重置驗證返回遮罩 email（如 `us***r@example.com`）
+
+### Email 未驗證帳號的限制
+
+- 個人檔案、探索、喜歡、配對、聊天、通知、封鎖／舉報、申訴等功能一律要求 Email 已驗證，
+  未驗證時後端回 `403`（`detail.code = "EMAIL_NOT_VERIFIED"`），不只靠前端導頁
+- 依資料庫的驗證狀態判斷，不看 Token 裡的舊值：驗證完成後原本的 Token 立即可用
+- 未驗證帳號仍可使用認證相關端點：驗證 Email、重寄驗證碼、登出、改密碼、刪除帳號
+- 管理員帳號由維運人員直接建立，不受此限制
+- 目的：防止用隨便填的 Email 大量建立帳號來洗喜歡、刷信任分或騷擾他人
+- 文件: `backend/app/core/dependencies.py`（`get_current_verified_user`）
+
+### 顯示名稱審核
+
+- 顯示名稱與個人簡介一樣要通過敏感詞檢查（建立與修改個人檔案時）；
+  它會出現在探索卡片、配對列表與聊天室，比簡介更顯眼
 
 ---
 
@@ -318,6 +334,9 @@ MergeMeet 使用信任分數系統自動追蹤用戶行為，維護平台安全�
 - [x] 正式環境強制 Cookie Secure 旗標
 - [x] 圖片訊息網址白名單、上傳圖片實際解碼驗證與像素上限
 - [x] Email 枚舉防護
+- [x] Email 未驗證帳號後端限制功能
+- [x] 顯示名稱敏感詞審核
+- [x] 信任分防刷（同對象不重複計分、每日上限）
 - [x] 驗證碼使用加密安全隨機數生成（secrets.choice）
 - [x] 信任分數系統（自動行為監控 + 功能限制）
 - [x] Redis 密碼認證（requirepass + 端口僅綁定 127.0.0.1）

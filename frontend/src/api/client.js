@@ -177,6 +177,19 @@ apiClient.interceptors.response.use(
       return Promise.reject(error)
     }
 
+    // 403 Email 未驗證：後端拒絕所有交友功能，導向驗證頁
+    //（正常情況下 router guard 會先擋住；這裡處理 token 內的驗證狀態與伺服器不一致的情況）
+    if (
+      error.response?.status === 403 &&
+      error.response.data?.detail?.code === 'EMAIL_NOT_VERIFIED'
+    ) {
+      const { default: router } = await import('@/router')
+      if (router.currentRoute.value.path !== '/verify-email') {
+        router.push('/verify-email')
+      }
+      return Promise.reject(error)
+    }
+
     // 如果是 401 且還沒重試過，且不是登入相關 API，嘗試刷新 Token
     if (error.response?.status === 401 && !originalRequest._retry && !isAuthEndpoint) {
       originalRequest._retry = true

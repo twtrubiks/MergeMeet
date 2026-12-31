@@ -7,7 +7,7 @@ from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db
-from app.core.dependencies import get_current_user
+from app.core.dependencies import get_current_verified_user
 from app.models.notification import Notification
 from app.models.user import User
 from app.schemas.notification import (
@@ -25,7 +25,7 @@ async def get_notifications(
     limit: int = Query(default=20, ge=1, le=100, description="每頁數量"),
     offset: int = Query(default=0, ge=0, description="偏移量"),
     unread_only: bool = Query(default=False, description="只取未讀"),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(get_current_verified_user),
     db: AsyncSession = Depends(get_db),
 ):
     """取得通知列表（分頁）"""
@@ -66,7 +66,7 @@ async def get_notifications(
 
 @router.get("/unread-count", response_model=UnreadCountResponse)
 async def get_unread_count(
-    current_user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)
+    current_user: User = Depends(get_current_verified_user), db: AsyncSession = Depends(get_db)
 ):
     """取得未讀通知數量"""
     query = select(func.count()).where(
@@ -82,7 +82,7 @@ async def get_unread_count(
 @router.put("/{notification_id}/read", response_model=SuccessResponse)
 async def mark_as_read(
     notification_id: uuid.UUID,
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(get_current_verified_user),
     db: AsyncSession = Depends(get_db),
 ):
     """標記單個通知為已讀"""
@@ -106,7 +106,7 @@ async def mark_as_read(
 
 @router.put("/read-all", response_model=SuccessResponse)
 async def mark_all_as_read(
-    current_user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)
+    current_user: User = Depends(get_current_verified_user), db: AsyncSession = Depends(get_db)
 ):
     """標記全部通知為已讀"""
     await db.execute(
@@ -125,7 +125,7 @@ async def mark_all_as_read(
 @router.put("/read-by-match/{match_id}", response_model=SuccessResponse)
 async def mark_as_read_by_match(
     match_id: uuid.UUID,
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(get_current_verified_user),
     db: AsyncSession = Depends(get_db),
 ):
     """標記指定配對的所有訊息通知為已讀"""
@@ -147,7 +147,7 @@ async def mark_as_read_by_match(
 @router.delete("/{notification_id}", response_model=SuccessResponse)
 async def delete_notification(
     notification_id: uuid.UUID,
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(get_current_verified_user),
     db: AsyncSession = Depends(get_db),
 ):
     """刪除單個通知"""

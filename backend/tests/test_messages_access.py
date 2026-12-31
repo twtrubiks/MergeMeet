@@ -43,7 +43,12 @@ def message(match: Match, sender: User, content: str, minutes: int, **fields) ->
 async def chat(client: AsyncClient, test_db: AsyncSession) -> dict:
     users = {}
     for name in ("alice", "bob", "charlie", "dave", "eve"):
-        user = User(email=f"{name}@chat.example", password_hash="x", date_of_birth=date(1995, 1, 1))
+        user = User(
+            email=f"{name}@chat.example",
+            password_hash="x",
+            date_of_birth=date(1995, 1, 1),
+            email_verified=True,
+        )
         users[name] = user
     users["eve"].is_active = False
     test_db.add_all(users.values())

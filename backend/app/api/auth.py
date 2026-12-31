@@ -576,7 +576,9 @@ async def refresh_token_endpoint(
 
     # 檢查 Token 是否被全局失效（改密碼、密碼重置、停權、刪除帳號）
     # 少了這一步，舊的 Refresh Token 在有效期內可以一直換出新的 Access Token
-    if not await TokenInvalidator.is_token_valid(user_id, payload.get("iat", 0)):
+    if not await TokenInvalidator.is_token_valid(
+        user_id, payload.get("iat", 0), payload.get("iat_ms")
+    ):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Refresh Token 已失效，請重新登入",
@@ -963,7 +965,7 @@ async def change_password(
     await revoke_all_sessions(str(current_user.id))
 
     # 5. 黑名單化當前 Token 並清除 Cookie
-    #    （全局失效以秒為單位比對 iat，同一秒內簽發的 Token 需靠黑名單補上）
+    #    （全局失效已涵蓋，黑名單是第二道防線：Redis 寫入失效記錄失敗時仍能擋下當前裝置）
     await _blacklist_current_tokens(credentials, access_token_cookie, refresh_token_cookie)
     clear_auth_cookies(response)
 

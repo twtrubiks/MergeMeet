@@ -7,6 +7,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import axios from 'axios'
 import { refreshAuthToken, resetRedirectFlag } from '@/api/client'
 import { showSessionExpiredMessage } from '@/utils/discreteApi'
+import router from '@/router'
 
 // Mock axios
 vi.mock('axios', () => {
@@ -29,7 +30,9 @@ vi.mock('@/utils/discreteApi', () => ({
 }))
 
 // handleSessionExpired 會動態 import router
-vi.mock('@/router', () => ({ default: { push: vi.fn() } }))
+vi.mock('@/router', () => ({
+  default: { push: vi.fn(), currentRoute: { value: { path: '/discovery' } } }
+}))
 
 // 模組載入時 axios.create 已被呼叫，先把 response 攔截器的錯誤處理函式抓出來
 // （後續 beforeEach 的 vi.clearAllMocks 會清掉 mock.results）
@@ -231,5 +234,42 @@ describe('Response 攔截器：401 後刷新失敗的處理', () => {
     await expect(responseErrorHandler(unauthorized())).rejects.toBe(refreshError)
 
     expect(showSessionExpiredMessage).not.toHaveBeenCalled()
+  })
+})
+
+describe('Response 攔截器：Email 未驗證', () => {
+  const forbidden = (detail) => ({
+    config: { url: '/api/discovery/browse' },
+    response: { status: 403, data: { detail } }
+  })
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+    router.currentRoute.value.path = '/discovery'
+  })
+
+  it('後端回 EMAIL_NOT_VERIFIED → 導向驗證頁', async () => {
+    const error = forbidden({ code: 'EMAIL_NOT_VERIFIED', message: '請先完成 Email 驗證' })
+
+    await expect(responseErrorHandler(error)).rejects.toBe(error)
+
+    expect(router.push).toHaveBeenCalledWith('/verify-email')
+  })
+
+  it('已經在驗證頁就不重複導向', async () => {
+    router.currentRoute.value.path = '/verify-email'
+    const error = forbidden({ code: 'EMAIL_NOT_VERIFIED', message: '請先完成 Email 驗證' })
+
+    await expect(responseErrorHandler(error)).rejects.toBe(error)
+
+    expect(router.push).not.toHaveBeenCalled()
+  })
+
+  it('其他 403（如權限不足）不導向驗證頁', async () => {
+    const error = forbidden('需要管理員權限')
+
+    await expect(responseErrorHandler(error)).rejects.toBe(error)
+
+    expect(router.push).not.toHaveBeenCalled()
   })
 })

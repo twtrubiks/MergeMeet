@@ -127,7 +127,9 @@ class ConnectionManager:
 
         # 檢查 Token 是否已被全局失效（改密碼、密碼重置、停權、刪除帳號）
         iat = payload.get("iat")
-        if iat is not None and not await TokenInvalidator.is_token_valid(user_id, iat):
+        if iat is not None and not await TokenInvalidator.is_token_valid(
+            user_id, iat, payload.get("iat_ms")
+        ):
             if not already_accepted:
                 await websocket.close(code=1008, reason="Token revoked")
             logger.warning(f"WebSocket connection with invalidated token for user {user_id}")

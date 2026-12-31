@@ -1,6 +1,7 @@
 """測試配置與 Fixtures"""
 
 import asyncio
+import json
 import os
 from collections.abc import AsyncGenerator
 from unittest.mock import AsyncMock
@@ -140,13 +141,34 @@ async def test_db(db_session: AsyncSession) -> AsyncGenerator[AsyncSession]:
 
 
 @pytest.fixture(scope="function")
-async def client(test_db: AsyncSession) -> AsyncGenerator[AsyncClient]:
+async def client(
+    test_db: AsyncSession, request: pytest.FixtureRequest
+) -> AsyncGenerator[AsyncClient]:
     """測試 HTTP Client
 
     Note:
         httpx AsyncClient 不會觸發 ASGI lifespan 事件，
         因此需要手動初始化 Redis 相關服務（模擬 main.py lifespan 的行為）。
+
+        個人檔案、探索、聊天等功能要求 Email 已驗證。為了不讓每個測試都重走一次驗證流程，
+        透過這個 client 註冊成功的帳號會自動標記為已驗證。
+        要測試「未驗證」行為的測試請加上 ``@pytest.mark.unverified_email``。
     """
+    auto_verify = request.node.get_closest_marker("unverified_email") is None
+
+    async def _verify_registered_email(response) -> None:
+        if (
+            auto_verify
+            and response.request.method == "POST"
+            and response.request.url.path == "/api/auth/register"
+            and response.status_code == 201
+        ):
+            email = json.loads(response.request.content)["email"]
+            await test_db.execute(
+                text("UPDATE users SET email_verified = true WHERE email = :email"),
+                {"email": email},
+            )
+            await test_db.commit()
 
     async def override_get_db():
         yield test_db
@@ -179,7 +201,10 @@ async def client(test_db: AsyncSession) -> AsyncGenerator[AsyncClient]:
         pass  # Redis 不可用時回退到內存模式
 
     async with AsyncClient(
-        transport=ASGITransport(app=app), base_url="http://test", follow_redirects=True
+        transport=ASGITransport(app=app),
+        base_url="http://test",
+        follow_redirects=True,
+        event_hooks={"response": [_verify_registered_email]},
     ) as ac:
         yield ac
 

@@ -179,7 +179,7 @@ class TestGetCurrentUser:
 
         await authenticate(test_db, credentials=bearer(token))
 
-        invalidator.assert_awaited_once_with(str(user.id), 0)
+        invalidator.assert_awaited_once_with(str(user.id), 0, None)
 
     async def test_unknown_user(self, test_db: AsyncSession):
         token = create_access_token({"sub": str(uuid.uuid4())})

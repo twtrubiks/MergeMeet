@@ -8,7 +8,7 @@ from sqlalchemy import and_, delete, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db
-from app.core.dependencies import get_current_user
+from app.core.dependencies import get_current_verified_user
 from app.models.match import BlockedUser, Like, Match
 from app.models.profile import Profile
 from app.models.report import Report
@@ -33,7 +33,7 @@ router = APIRouter()
 async def block_user(
     user_id: uuid.UUID,
     request: BlockUserRequest,
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(get_current_verified_user),
     db: AsyncSession = Depends(get_db),
 ):
     """
@@ -125,7 +125,7 @@ async def block_user(
 @router.delete("/block/{user_id}", response_model=UnblockResponse)
 async def unblock_user(
     user_id: uuid.UUID,
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(get_current_verified_user),
     db: AsyncSession = Depends(get_db),
 ):
     """解除封鎖用戶"""
@@ -148,7 +148,7 @@ async def unblock_user(
 
 @router.get("/blocked", response_model=list[BlockedUserResponse])
 async def get_blocked_users(
-    current_user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)
+    current_user: User = Depends(get_current_verified_user), db: AsyncSession = Depends(get_db)
 ):
     """
     取得封鎖列表
@@ -194,7 +194,7 @@ async def get_blocked_users(
 @router.post("/report", status_code=status.HTTP_201_CREATED, response_model=ReportResponse)
 async def report_user(
     request: ReportUserRequest,
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(get_current_verified_user),
     db: AsyncSession = Depends(get_db),
 ):
     """
@@ -266,7 +266,7 @@ async def report_user(
 
 @router.get("/reports", response_model=list[ReportResponse])
 async def get_my_reports(
-    current_user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)
+    current_user: User = Depends(get_current_verified_user), db: AsyncSession = Depends(get_db)
 ):
     """取得我的舉報記錄"""
     result = await db.execute(

@@ -131,7 +131,7 @@ async def get_current_user(
 
     # 檢查 Token 是否被全局失效（密碼重置後）
     token_iat = payload.get("iat", 0)
-    if not await TokenInvalidator.is_token_valid(user_id, token_iat):
+    if not await TokenInvalidator.is_token_valid(user_id, token_iat, payload.get("iat_ms")):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Token 已失效（密碼已變更），請重新登入",
@@ -153,6 +153,28 @@ async def get_current_user(
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="帳號已被停用")
 
     return user
+
+
+async def get_current_verified_user(current_user: User = Depends(get_current_user)) -> User:
+    """
+    取得當前登入、且已完成 Email 驗證的用戶
+
+    個人檔案、探索、配對、聊天、封鎖／舉報等所有與其他用戶互動的功能都使用這個依賴。
+    只在前端擋的話，未驗證帳號直接呼叫 API 就能繞過，等於可以用隨便填的 Email 大量建立帳號。
+    認證相關端點（驗證 Email、重寄驗證碼、登出、改密碼、刪除帳號）仍使用 get_current_user。
+
+    管理員帳號由維運人員直接建立，不受此限制。
+
+    Raises:
+        HTTPException: 403，Email 尚未驗證
+    """
+    if not current_user.email_verified and not current_user.is_admin:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail={"code": "EMAIL_NOT_VERIFIED", "message": "請先完成 Email 驗證"},
+        )
+
+    return current_user
 
 
 async def get_current_active_user(current_user: User = Depends(get_current_user)) -> User:
