@@ -53,7 +53,8 @@ describe('Token Refresh Mutex', () => {
    */
   const simulateRefreshWithMutex = async () => {
     if (!refreshPromise) {
-      refreshPromise = axios.post('/api/auth/refresh', {}, { withCredentials: true })
+      refreshPromise = axios
+        .post('/api/auth/refresh', {}, { withCredentials: true })
         .finally(() => {
           refreshPromise = null
         })
@@ -108,9 +109,9 @@ describe('Token Refresh Mutex', () => {
 
     // 同時發送 3 個刷新請求
     const promises = [
-      simulateRefreshWithMutex().catch(e => e),
-      simulateRefreshWithMutex().catch(e => e),
-      simulateRefreshWithMutex().catch(e => e)
+      simulateRefreshWithMutex().catch((e) => e),
+      simulateRefreshWithMutex().catch((e) => e),
+      simulateRefreshWithMutex().catch((e) => e)
     ]
 
     const results = await Promise.all(promises)
@@ -153,6 +154,36 @@ describe('refreshAuthToken', () => {
     expect(handler.mock.calls[0][0].detail).toEqual({ access_token: 'evt_token' })
 
     window.removeEventListener('token-refreshed', handler)
+  })
+
+  it('其他分頁已經刷新過：直接採用新 token，不再用被輪換掉的 refresh token 去換', async () => {
+    const payload = btoa(JSON.stringify({ exp: Math.floor(Date.now() / 1000) + 1800 }))
+    const tokenFromOtherTab = `header.${payload}.signature`
+    // 第一次讀到舊 token（進入刷新時），第二次讀到別的分頁寫入的新 token（拿到鎖之後）
+    localStorage.getItem.mockReturnValueOnce('stale_token').mockReturnValueOnce(tokenFromOtherTab)
+    const handler = vi.fn()
+    window.addEventListener('token-refreshed', handler)
+
+    const response = await refreshAuthToken()
+
+    expect(axios.post).not.toHaveBeenCalled()
+    expect(response.data.access_token).toBe(tokenFromOtherTab)
+    expect(handler.mock.calls[0][0].detail).toEqual({ access_token: tokenFromOtherTab })
+
+    window.removeEventListener('token-refreshed', handler)
+  })
+
+  it('有 Web Locks API 時以跨分頁鎖包住刷新', async () => {
+    const request = vi.fn((_name, callback) => callback())
+    const originalNavigator = globalThis.navigator
+    vi.stubGlobal('navigator', { locks: { request } })
+    axios.post.mockResolvedValueOnce({ data: { access_token: 'locked_refresh' } })
+
+    await refreshAuthToken()
+
+    expect(request).toHaveBeenCalledWith('mergemeet-auth-refresh', expect.any(Function))
+    expect(axios.post).toHaveBeenCalledTimes(1)
+    vi.stubGlobal('navigator', originalNavigator)
   })
 
   it('刷新失敗應拋出錯誤且不寫入 localStorage', async () => {

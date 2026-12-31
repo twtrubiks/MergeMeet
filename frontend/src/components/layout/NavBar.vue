@@ -143,7 +143,7 @@ const userMenuOptions = computed(() => {
 /**
  * 處理用戶選單選擇
  */
-const handleUserMenuSelect = (key) => {
+const handleUserMenuSelect = async (key) => {
   switch (key) {
     case 'profile':
       router.push('/profile')
@@ -155,7 +155,8 @@ const handleUserMenuSelect = (key) => {
       router.push('/admin')
       break
     case 'logout':
-      userStore.logout()
+      // 等登出完成再跳轉：token 還沒清掉時路由守衛會把人導回原頁
+      await userStore.logout()
       router.push('/login')
       break
   }

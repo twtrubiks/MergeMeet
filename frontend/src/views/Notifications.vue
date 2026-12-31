@@ -230,7 +230,7 @@ const handleNotificationClick = async (notification) => {
       break
 
     case NotificationType.SOMEONE_LIKED_YOU:
-      router.push('/discovery')
+      router.push('/likes-you')
       break
 
     default:

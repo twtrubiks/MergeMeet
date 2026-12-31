@@ -725,7 +725,7 @@ const saveBasicInfo = async () => {
     message.success('個人檔案創建成功')
   } catch (error) {
     logger.error('建立個人檔案失敗:', error)
-    message.error('創建失敗，請檢查網絡連接')
+    message.error(profileStore.error || '創建失敗，請檢查網絡連接')
     // 不改變狀態，讓用戶可以重試
   }
 }
@@ -737,10 +737,22 @@ const submitProfile = async () => {
   try {
     // 更新基本資料（如果有修改）
     if (isEditing.value) {
-      const profileData = resolveLocationData({ ...formData.value })
-      if (!profileData) {
-        message.error('無法識別該地點，請選擇有效的城市')
-        return
+      let profileData = { ...formData.value }
+      const locationChanged =
+        profileData.gps_location !== null ||
+        profileData.location_name !== originalFormData.value?.location_name
+
+      if (locationChanged) {
+        profileData = resolveLocationData(profileData)
+        if (!profileData) {
+          message.error('無法識別該地點，請選擇有效的城市')
+          return
+        }
+      } else {
+        // 位置沒動就不要送：否則會用「縣市中心座標」蓋掉原本的 GPS 定位
+        // （只改自我介紹，距離配對卻跟著失真），八都以外用 GPS 建檔的人也會存不了
+        delete profileData.gps_location
+        delete profileData.location_name
       }
 
       await profileStore.updateProfile(profileData)
@@ -761,6 +773,7 @@ const submitProfile = async () => {
     await fetchProfileData()
   } catch (error) {
     logger.error('儲存檔案失敗:', error)
+    message.error(profileStore.error || '儲存失敗，請稍後再試')
   }
 }
 

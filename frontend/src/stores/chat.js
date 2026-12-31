@@ -10,7 +10,7 @@
 import { defineStore } from 'pinia'
 import { ref, computed } from 'vue'
 import apiClient from '@/api/client'
-import { useWebSocketStore } from './websocket'
+import { useWebSocketStore, WS_CONNECTED } from './websocket'
 import { useUserStore } from './user'
 import { useNotificationStore } from './notification'
 import { logger } from '@/utils/logger'
@@ -62,7 +62,8 @@ export const useChatStore = defineStore('chat', () => {
       wsStore.onMessage('new_message', handleNewMessage),
       wsStore.onMessage('typing', handleTypingIndicator),
       wsStore.onMessage('read_receipt', handleReadReceipt),
-      wsStore.onMessage('message_deleted', handleMessageDeleted)
+      wsStore.onMessage('message_deleted', handleMessageDeleted),
+      wsStore.onMessage(WS_CONNECTED, handleConnected)
     ]
 
     logger.debug('[ChatStore] Chat handlers registered')
@@ -77,30 +78,22 @@ export const useChatStore = defineStore('chat', () => {
   /**
    * 獲取對話列表
    *
-   * 優化：保留本地已讀狀態，避免時序競爭問題
-   * - 當用戶進入聊天室後，本地 unread_count 會被設為 0
-   * - 但 WebSocket read_receipt 可能還沒處理完成
-   * - 如果此時重新載入，後端返回的 unread_count 可能還是舊值
-   * - 因此需要保留本地已設為 0 的狀態
+   * 未讀數以後端為準，唯一例外是「目前開著的聊天室」：
+   * 用戶正在看，但已讀回條可能還沒寫進資料庫，後端回的未讀數會是舊值。
+   *
+   * 不可擴大成「本地為 0 就保留 0」：斷線期間沒收到的新訊息，本地也是 0，
+   * 這樣會把後端回報的未讀數全部蓋掉，要重新整理頁面才看得到。
    */
   const fetchConversations = async () => {
     loading.value = true
     error.value = null
     try {
-      // 記錄本地已標記為已讀的對話（unread_count = 0）
-      const localReadConversations = new Set(
-        conversations.value.filter((c) => c.unread_count === 0).map((c) => c.match_id)
-      )
-
       const response = await apiClient.get('/messages/conversations')
       const newConversations = response.data
 
-      // 合併：保留本地已讀狀態
-      // 如果本地 unread_count 是 0，但後端返回非 0，保留本地的 0
-      // （因為用戶已經看過了，只是 WebSocket 還沒同步完成）
       newConversations.forEach((conv) => {
-        if (localReadConversations.has(conv.match_id) && conv.unread_count > 0) {
-          logger.debug('[Chat] Preserving local read state for:', conv.match_id)
+        if (conv.match_id === currentMatchId.value && conv.unread_count > 0) {
+          logger.debug('[Chat] Preserving local read state for open room:', conv.match_id)
           conv.unread_count = 0
         }
       })
@@ -127,7 +120,7 @@ export const useChatStore = defineStore('chat', () => {
    * - 初次載入：fetchChatHistory(matchId) - 取最新 50 條
    * - 載入更多：fetchChatHistory(matchId, next_cursor) - 取更早的訊息
    */
-  const fetchChatHistory = async (matchId, beforeId = null, limit = 50) => {
+  const fetchChatHistory = async (matchId, beforeId = null, limit = 50, { merge = false } = {}) => {
     loading.value = true
     error.value = null
     try {
@@ -145,6 +138,15 @@ export const useChatStore = defineStore('chat', () => {
         // response.data.messages 是正序（舊的在前）
         const existingMessages = messages.value[matchId] || []
         messages.value[matchId] = [...response.data.messages, ...existingMessages]
+      } else if (merge && messages.value[matchId]?.length) {
+        // 重連後補抓：只補上本地沒有的訊息，保留已往上載入的舊訊息與分頁位置
+        const knownIds = new Set(messages.value[matchId].map((m) => m.id))
+        const missed = response.data.messages.filter((m) => !knownIds.has(m.id))
+        if (missed.length > 0) {
+          messages.value[matchId] = [...messages.value[matchId], ...missed].sort(
+            (a, b) => new Date(a.sent_at) - new Date(b.sent_at)
+          )
+        }
       } else {
         // 初次載入：直接覆蓋（API 是權威來源）
         messages.value[matchId] = response.data.messages
@@ -360,6 +362,29 @@ export const useChatStore = defineStore('chat', () => {
     if (currentMatchId.value) {
       wsStore.leaveMatch(currentMatchId.value)
       currentMatchId.value = null
+    }
+  }
+
+  /**
+   * WebSocket 連線（含重連）完成後的同步
+   *
+   * 伺服器端的聊天室成員資格隨連線消失，重連後必須重新加入，否則：
+   * 自己送出的訊息不會回顯、對方的新訊息只變成鈴鐺通知、打字狀態被拒絕。
+   * 斷線期間漏掉的訊息與未讀數也在這裡補抓。
+   */
+  const handleConnected = async () => {
+    const matchId = currentMatchId.value
+    try {
+      if (matchId) {
+        wsStore.joinMatch(matchId)
+        await fetchChatHistory(matchId, null, 50, { merge: true })
+        await markConversationAsRead(matchId)
+      }
+      if (conversations.value.length > 0) {
+        await fetchConversations()
+      }
+    } catch (err) {
+      logger.error('[Chat] Resync after (re)connect failed:', err)
     }
   }
 

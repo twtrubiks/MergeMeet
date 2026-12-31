@@ -334,6 +334,10 @@ const handleKeydown = (event) => {
 
   if (isAnimating.value) return
 
+  // 彈窗開啟時快捷鍵不作用於底下的卡片：
+  // 否則在詳情彈窗按 → 想看下一張照片，底下那張卡就被喜歡了
+  if (showUserDetail.value || showMatchModal.value || showReportModal.value) return
+
   // 收回不依賴 currentCandidate：跳過最後一張卡（空池）也能收回
   if (event.key === 'Backspace') {
     event.preventDefault()
@@ -439,17 +443,33 @@ const handleCardAction = async (direction, apiCall) => {
 
   // 動畫與 API 同時進行
   exitDirection.value = direction
+  let failure = null
   const [, result] = await Promise.all([
     waitForExitAnimation(),
     apiCall(userId).catch((error) => {
-      logger.error('操作失敗:', error)
-      message.error(discoveryStore.error || '操作失敗，請稍後再試')
+      failure = error
       return null
     })
   ])
 
-  // 動畫播完 + API 完成後，才移除卡片並晉升下一張
-  discoveryStore.removeCurrentCandidate()
+  if (failure) {
+    logger.error('操作失敗:', failure)
+    message.error(discoveryStore.error || '操作失敗，請稍後再試')
+    // 動作錯誤不留在 store.error：那是「載入失敗」畫面用的，留著會讓整個卡堆被錯誤畫面取代
+    discoveryStore.clearError()
+
+    // 400／404 代表這張卡已失效（已喜歡過、對方已不可見），照樣移除；
+    // 其餘（每日上限、網路、伺服器錯誤）動作並未成立，卡片放回原位
+    const status = failure.response?.status
+    if (status !== 400 && status !== 404) {
+      exitDirection.value = ''
+      isAnimating.value = false
+      return
+    }
+  }
+
+  // 動畫播完 + API 完成後，才移除卡片並晉升下一張（指名移除：期間卡堆可能已重新載入）
+  discoveryStore.removeCandidate(userId)
   exitDirection.value = ''
 
   if (result?.is_match) {

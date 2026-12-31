@@ -5,6 +5,7 @@
 import { defineStore } from 'pinia'
 import { ref, computed } from 'vue'
 import apiClient from '@/api/client'
+import { logger } from '@/utils/logger'
 
 export const useDiscoveryStore = defineStore('discovery', () => {
   // State
@@ -19,6 +20,8 @@ export const useDiscoveryStore = defineStore('discovery', () => {
   const likesYou = ref([]) // 誰喜歡我列表
   const likesYouLoading = ref(false)
   const lastPassedCandidate = ref(null) // 本 session 最後一次從卡堆跳過的候選人（供 Rewind）
+  // 本 session 已喜歡／跳過的 user_id（不需響應式，只用來過濾晚到的 browse 回應）
+  const handledIds = new Set()
 
   // Getters
   const hasCandidates = computed(() => candidates.value.length > 0)
@@ -38,7 +41,8 @@ export const useDiscoveryStore = defineStore('discovery', () => {
       const response = await apiClient.get('/discovery/browse', {
         params: { limit }
       })
-      candidates.value = response.data
+      // 請求送出後才喜歡／跳過的人仍會在這份回應裡，濾掉以免剛滑掉的卡片又回到卡堆頂端
+      candidates.value = response.data.filter((c) => !handledIds.has(c.user_id))
 
       // 設置當前候選人為第一個
       if (candidates.value.length > 0) {
@@ -112,12 +116,19 @@ export const useDiscoveryStore = defineStore('discovery', () => {
     try {
       const response = await apiClient.post(`/discovery/like/${userId}`)
       const result = response.data
+      handledIds.add(userId)
 
       // 如果配對成功，保存配對用戶資訊用於顯示彈窗
       if (result.is_match) {
         lastMatchedUser.value = sourceCard || currentCandidate.value
-        // 重新取得配對列表
-        await fetchMatches()
+        // 重新取得配對列表。喜歡與配對已經成立，列表抓取失敗不可讓整個動作被當成失敗
+        // （否則不跳配對彈窗、卡片不移除，再按一次只會得到「已經喜歡過」）
+        try {
+          await fetchMatches()
+        } catch (fetchError) {
+          logger.error('[Discovery] 配對成功，但重新取得配對列表失敗:', fetchError)
+          error.value = null
+        }
       }
 
       // 候選人移除改由呼叫端在退場動畫結束後呼叫 removeCurrentCandidate()
@@ -144,6 +155,7 @@ export const useDiscoveryStore = defineStore('discovery', () => {
     error.value = null
     try {
       await apiClient.post(`/discovery/pass/${userId}`)
+      handledIds.add(userId)
 
       // 從卡堆跳過時記住這張卡，供 Rewind 撤銷（誰喜歡我頁的跳過不進卡堆，不記）
       if (currentCandidate.value?.user_id === userId) {
@@ -181,6 +193,7 @@ export const useDiscoveryStore = defineStore('discovery', () => {
     }
 
     // 放回卡堆頂端
+    handledIds.delete(card.user_id)
     candidates.value.unshift(card)
     currentCandidate.value = card
     lastPassedCandidate.value = null
@@ -257,6 +270,17 @@ export const useDiscoveryStore = defineStore('discovery', () => {
   /**
    * 移除當前候選人並切換到下一個
    */
+  /**
+   * 依 user_id 從卡堆移除候選人
+   *
+   * 動作完成時卡堆可能已被重新載入，「目前第一張」不一定還是當初操作的那張，
+   * 所以用 user_id 指名移除而不是直接移除第一張。
+   */
+  const removeCandidate = (userId) => {
+    candidates.value = candidates.value.filter((c) => c.user_id !== userId)
+    currentCandidate.value = candidates.value[0] || null
+  }
+
   const removeCurrentCandidate = () => {
     if (candidates.value.length > 0) {
       candidates.value.shift()
@@ -282,6 +306,7 @@ export const useDiscoveryStore = defineStore('discovery', () => {
    * 重置 Store
    */
   const $reset = () => {
+    handledIds.clear()
     candidates.value = []
     matches.value = []
     currentCandidate.value = null
@@ -328,6 +353,7 @@ export const useDiscoveryStore = defineStore('discovery', () => {
     fetchMatches,
     unmatch,
     removeCurrentCandidate,
+    removeCandidate,
     clearLastMatch,
     clearError,
     $reset

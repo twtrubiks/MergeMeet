@@ -8,6 +8,7 @@
 import axios from 'axios'
 import { showSessionExpiredMessage, showRateLimitMessage } from '@/utils/discreteApi'
 import { API_BASE_URL } from '@/config'
+import { isJwtExpired } from '@/utils/jwt'
 
 /**
  * 從 Cookie 中獲取指定的值
@@ -54,37 +55,46 @@ export function resetRedirectFlag() {
  */
 export function refreshAuthToken() {
   if (!refreshPromise) {
-    refreshPromise = axios
-      .post(
-        '/api/auth/refresh',
-        {},
-        {
-          withCredentials: true
-        }
+    const tokenBefore = localStorage.getItem('access_token')
+
+    const notifyTokenRefreshed = (accessToken) => {
+      // 通知 Pinia Store 更新狀態（避免循環依賴，使用 CustomEvent）
+      window.dispatchEvent(
+        new CustomEvent('token-refreshed', { detail: { access_token: accessToken } })
       )
-      .then((response) => {
-        // 刷新成功後，Cookie 已自動更新
-        // Access Token 也存到 localStorage（供 WebSocket 認證與 Bearer 回退）
-        // Refresh Token 僅存於 HttpOnly Cookie，不寫入 localStorage
-        if (response.data.access_token) {
-          localStorage.setItem('access_token', response.data.access_token)
-        }
+    }
 
-        // 通知 Pinia Store 更新狀態（避免循環依賴，使用 CustomEvent）
-        window.dispatchEvent(
-          new CustomEvent('token-refreshed', {
-            detail: {
-              access_token: response.data.access_token
-            }
-          })
-        )
+    const doRefresh = async () => {
+      // 等鎖期間其他分頁可能已經刷新過：Cookie 與 localStorage 是各分頁共用的，
+      // 直接採用新 token。若再刷新一次，會拿已被輪換掉的 refresh token 去換而被判定 session 過期
+      const current = localStorage.getItem('access_token')
+      if (current && current !== tokenBefore && !isJwtExpired(current, 30)) {
+        notifyTokenRefreshed(current)
+        return { data: { access_token: current } }
+      }
 
-        return response
-      })
-      .finally(() => {
-        // 刷新完成後清除 Promise，允許下次刷新
-        refreshPromise = null
-      })
+      const response = await axios.post('/api/auth/refresh', {}, { withCredentials: true })
+
+      // 刷新成功後，Cookie 已自動更新
+      // Access Token 也存到 localStorage（供 WebSocket 認證與 Bearer 回退）
+      // Refresh Token 僅存於 HttpOnly Cookie，不寫入 localStorage
+      if (response.data.access_token) {
+        localStorage.setItem('access_token', response.data.access_token)
+      }
+      notifyTokenRefreshed(response.data.access_token)
+
+      return response
+    }
+
+    // 跨分頁互斥：模組內的 refreshPromise 只管得到自己這個分頁。
+    // 多個分頁同時刷新時（筆電喚醒、後端重啟），後到的請求會帶著已被輪換的 refresh token 而被登出
+    const locks = typeof navigator !== 'undefined' ? navigator.locks : undefined
+    const run = locks?.request ? locks.request('mergemeet-auth-refresh', doRefresh) : doRefresh()
+
+    refreshPromise = Promise.resolve(run).finally(() => {
+      // 刷新完成後清除 Promise，允許下次刷新
+      refreshPromise = null
+    })
   }
   return refreshPromise
 }
@@ -159,7 +169,11 @@ apiClient.interceptors.response.use(
     // 429 速率限制：全域顯示提示
     // 認證端點（登入/註冊）的 429 交由元件自行處理（如登入鎖定提示），避免重複提示
     if (error.response?.status === 429 && !isAuthEndpoint) {
-      showRateLimitMessage(error.response.headers['retry-after'])
+      // 每日喜歡上限也是 429，但那是產品規則而非請求過快，由頁面顯示自己的提示
+      const isDailyQuota = error.response.data?.detail?.daily_limit !== undefined
+      if (!isDailyQuota) {
+        showRateLimitMessage(error.response.headers['retry-after'])
+      }
       return Promise.reject(error)
     }
 

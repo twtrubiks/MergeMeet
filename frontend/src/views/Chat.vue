@@ -394,6 +394,11 @@ const handleSendMessage = async (event) => {
     return
   }
 
+  // 輸入法（注音、倉頡等）選字中的 Enter 是確認選字，不是送出訊息
+  if (event?.isComposing || event?.keyCode === 229) {
+    return
+  }
+
   event?.preventDefault()
 
   if (!messageInput.value.trim()) {
@@ -504,12 +509,71 @@ watch(
   }
 )
 
-onMounted(async () => {
-  // 重置分頁狀態
+/**
+ * 進入指定配對的聊天室：重置分頁、載入訊息、加入 WebSocket 聊天室
+ *
+ * 掛載時與路由的 matchId 改變時都會呼叫。/messages/A → /messages/B 只換參數，
+ * Vue Router 會重用同一個元件實例而不重新掛載，所以不能只放在 onMounted。
+ */
+const enterRoom = async (targetMatchId) => {
+  isInitializing.value = true
   nextCursor.value = null
   hasMore.value = true
   isLoadingMore.value = false
+  messageInput.value = ''
+  showUserDetail.value = false
+  matchedUser.value = null
 
+  try {
+    // 載入對話列表（如果還沒載入）
+    if (chatStore.conversations.length === 0) {
+      await chatStore.fetchConversations()
+    }
+
+    // 加入聊天室並取得 cursor 資訊
+    const result = await chatStore.joinMatchRoom(targetMatchId)
+
+    // 等待期間用戶又切到別的聊天室：這次的結果已過時
+    if (targetMatchId !== matchId.value) return
+
+    // 從 API 回應中取得分頁資訊
+    if (result) {
+      hasMore.value = result.has_more ?? true
+      nextCursor.value = result.next_cursor ?? null
+    }
+
+    // 滾動到底部
+    await nextTick()
+    scrollToBottom(false)
+  } catch (error) {
+    logger.error('[Chat.vue] Failed to enter chat room:', error)
+    if (targetMatchId === matchId.value) {
+      hasMore.value = false
+      message.error(error.response?.data?.detail || '無法載入聊天記錄')
+    }
+  } finally {
+    if (targetMatchId === matchId.value) {
+      // 初始化完成，現在可以顯示斷線警告了
+      isInitializing.value = false
+    }
+  }
+}
+
+// 在聊天室 A 點了 B 的通知：先離開 A（清掉打字狀態），再進入 B
+watch(matchId, (newMatchId, oldMatchId) => {
+  if (!newMatchId || newMatchId === oldMatchId) return
+  if (typingTimer.value) {
+    clearTimeout(typingTimer.value)
+    typingTimer.value = null
+  }
+  if (oldMatchId) {
+    chatStore.sendTyping(oldMatchId, false)
+  }
+  chatStore.leaveMatchRoom()
+  enterRoom(newMatchId)
+})
+
+onMounted(async () => {
   // 註冊 WebSocket 錯誤處理器（用於內容審核失敗提示）
   unsubscribeError = wsStore.onMessage('error', handleWebSocketError)
 
@@ -525,26 +589,7 @@ onMounted(async () => {
     }
   }
 
-  // 載入對話列表（如果還沒載入）
-  if (chatStore.conversations.length === 0) {
-    await chatStore.fetchConversations()
-  }
-
-  // 加入聊天室並取得 cursor 資訊
-  const result = await chatStore.joinMatchRoom(matchId.value)
-
-  // 從 API 回應中取得分頁資訊
-  if (result) {
-    hasMore.value = result.has_more ?? true
-    nextCursor.value = result.next_cursor ?? null
-  }
-
-  // 滾動到底部
-  await nextTick()
-  scrollToBottom(false)
-
-  // 初始化完成，現在可以顯示斷線警告了
-  isInitializing.value = false
+  await enterRoom(matchId.value)
 })
 
 onUnmounted(() => {

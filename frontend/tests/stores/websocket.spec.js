@@ -6,7 +6,7 @@
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { setActivePinia, createPinia } from 'pinia'
-import { useWebSocketStore, ConnectionState } from '@/stores/websocket'
+import { useWebSocketStore, ConnectionState, WS_CONNECTED } from '@/stores/websocket'
 import { useUserStore } from '@/stores/user'
 import { refreshAuthToken, handleSessionExpired } from '@/api/client'
 
@@ -207,7 +207,8 @@ describe('WebSocket Store', () => {
       expect(store.reconnectAttempts).toBe(1)
     })
 
-    it('認證成功後正常關閉（1000）不重連', async () => {
+    it('主動 disconnect() 不重連，且重試次數歸零（下次登入後連線失敗仍會重試）', async () => {
+      vi.useFakeTimers()
       loginWith(validToken())
       const store = useWebSocketStore()
 
@@ -217,9 +218,87 @@ describe('WebSocket Store', () => {
       completeAuth(store)
       await connecting
 
-      socket.onclose({ code: 1000, reason: 'Client disconnect' })
+      store.disconnect()
+
+      expect(socket.close).toHaveBeenCalledWith(1000, 'Client disconnect')
+      expect(socket.onclose).toBeNull()
       expect(store.reconnectAttempts).toBe(0)
       expect(store.connectionState).toBe(ConnectionState.DISCONNECTED)
+      await vi.advanceTimersByTimeAsync(60000)
+      expect(store.socket).toBeNull()
+    })
+
+    it('認證成功後被伺服器以 1000 關閉也會重連（不能用關閉碼判斷是不是自己登出）', async () => {
+      vi.useFakeTimers()
+      loginWith(validToken())
+      const store = useWebSocketStore()
+
+      const connecting = store.connect()
+      await waitForSocket(store)
+      const socket = store.socket
+      completeAuth(store)
+      await connecting
+
+      socket.onclose({ code: 1000, reason: '' })
+      expect(store.reconnectAttempts).toBe(1)
+      expect(refreshAuthToken).not.toHaveBeenCalled()
+    })
+
+    it('認證成功後被伺服器以 1008 關閉（session 被撤銷）：重連前先刷新 token', async () => {
+      vi.useFakeTimers()
+      loginWith(validToken())
+      const store = useWebSocketStore()
+
+      const connecting = store.connect()
+      await waitForSocket(store)
+      const socket = store.socket
+      completeAuth(store)
+      await connecting
+
+      socket.onclose({ code: 1008, reason: 'Session revoked' })
+      mockRefreshSuccess(validToken() + 'new')
+      await vi.advanceTimersByTimeAsync(2000)
+
+      expect(refreshAuthToken).toHaveBeenCalledTimes(1)
+    })
+
+    it('舊連線晚到的關閉事件不影響後來建立的新連線', async () => {
+      vi.useFakeTimers()
+      loginWith(validToken())
+      const store = useWebSocketStore()
+
+      store.connect().catch(() => {})
+      await waitForSocket(store)
+      const oldSocket = store.socket
+      const oldOnClose = oldSocket.onclose
+      completeAuth(store)
+      store.disconnect()
+
+      const reconnecting = store.connect()
+      await waitForSocket(store)
+      completeAuth(store)
+      await reconnecting
+      const newSocket = store.socket
+
+      oldOnClose({ code: 1006, reason: '' })
+
+      expect(store.socket).toBe(newSocket)
+      expect(store.connectionState).toBe(ConnectionState.CONNECTED)
+      expect(store.reconnectAttempts).toBe(0)
+    })
+
+    it('連線完成認證後發出 ws_connected，供各 Store 重新加入聊天室並補抓資料', async () => {
+      loginWith(validToken())
+      const store = useWebSocketStore()
+      const onConnected = vi.fn()
+      store.onMessage(WS_CONNECTED, onConnected)
+
+      const connecting = store.connect()
+      await waitForSocket(store)
+      completeAuth(store)
+      await connecting
+
+      expect(onConnected).toHaveBeenCalledTimes(1)
     })
 
     it('認證成功後異常斷線（1006）會排程重連', async () => {
@@ -252,12 +331,13 @@ describe('WebSocket Store', () => {
       completeAuth(store)
       await vi.waitFor(() => expect(store.connectionState).toBe(ConnectionState.CONNECTED))
 
-      // 模擬「重試已放棄」：disconnect() 會把 reconnectAttempts 推到上限
+      // 模擬「重試已放棄」：重試次數已達上限後又斷線，不再排程重連
+      store.reconnectAttempts = 10
       socket.onclose({ code: 1006, reason: '' })
-      store.disconnect()
       expect(store.connectionState).toBe(ConnectionState.DISCONNECTED)
-      const attemptsBefore = store.reconnectAttempts
-      expect(attemptsBefore).toBeGreaterThan(0)
+      expect(store.reconnectAttempts).toBe(10)
+      await vi.advanceTimersByTimeAsync(60000)
+      expect(store.socket).toBeNull()
 
       // REST 流程刷新 token 成功
       const newToken = validToken() + 'rest'

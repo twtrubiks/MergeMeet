@@ -5,12 +5,15 @@
  * 提供統一的訊息處理器註冊機制
  */
 import { defineStore } from 'pinia'
-import { ref, computed, watch } from 'vue'
+import { ref, computed, watch, toRaw } from 'vue'
 import { useUserStore } from './user'
 import { logger } from '@/utils/logger'
 import { getWebSocketUrl } from '@/config'
 import { refreshAuthToken, handleSessionExpired } from '@/api/client'
 import { isJwtExpired } from '@/utils/jwt'
+
+// 連線（含重連）完成認證後，由 Store 自行發出的本地事件（不是伺服器訊息）
+export const WS_CONNECTED = 'ws_connected'
 
 // WebSocket 連接狀態
 export const ConnectionState = {
@@ -94,7 +97,10 @@ export const useWebSocketStore = defineStore('websocket', () => {
       const wsUrl = getWebSocketUrl()
       logger.log(`[GlobalWS] Connecting to ${wsUrl}...`)
 
-      socket.value = new WebSocket(wsUrl)
+      // 以區域變數持有這條連線：關閉事件是非同步送達的，
+      // 屆時 socket.value 可能已經是後來建立的新連線，不可拿它來判斷或清空
+      const ws = new WebSocket(wsUrl)
+      socket.value = ws
 
       // 連接成功後立即發送認證訊息
       socket.value.onopen = () => {
@@ -137,6 +143,10 @@ export const useWebSocketStore = defineStore('websocket', () => {
               // 移除臨時處理器，啟用正常訊息處理
               socket.value.onmessage = normalMessageHandler
               resolve()
+
+              // 通知各 Store 連線已（重新）建立：伺服器端的聊天室成員資格隨連線消失，
+              // 需要重新加入並補抓斷線期間漏掉的資料
+              handleMessage({ type: WS_CONNECTED })
             } else if (data.type === 'error' && data.message?.includes('auth')) {
               clearTimeout(authTimeout)
               logger.error('[GlobalWS] Authentication failed:', data.message)
@@ -163,24 +173,29 @@ export const useWebSocketStore = defineStore('websocket', () => {
       }
 
       // 連接關閉
-      socket.value.onclose = (event) => {
+      ws.onclose = (event) => {
         logger.log('[GlobalWS] Closed:', event.code, event.reason)
         clearTimeout(authTimeout)
-        connectionState.value = ConnectionState.DISCONNECTED
-        socket.value = null
 
-        // 認證完成前就被關閉：伺服器拒絕認證（後端以 1008 關閉），下次連線前先刷新 token
-        const closedBeforeAuth = !authenticated
-        if (closedBeforeAuth) {
-          forceTokenRefresh = true
+        if (!authenticated) {
           reject(new Error(`WebSocket closed before auth (code ${event.code})`))
         }
 
-        // 嘗試重新連接（除非是正常關閉或達到上限）
-        if (
-          (event.code !== 1000 || closedBeforeAuth) &&
-          reconnectAttempts.value < maxReconnectAttempts
-        ) {
+        // 已被新連線取代的舊連線：不影響目前狀態
+        if (toRaw(socket.value) !== ws) return
+
+        connectionState.value = ConnectionState.DISCONNECTED
+        socket.value = null
+
+        // 1008 = 伺服器以認證理由關閉（token 過期／被撤銷），下次連線前先刷新 token。
+        // 其他關閉碼（網路中斷、伺服器重啟）不需要：多餘的刷新在多分頁時會互相搶 refresh token
+        if (event.code === 1008) {
+          forceTokenRefresh = true
+        }
+
+        // 主動斷線（disconnect()）會先摘掉 onclose，所以走到這裡的都是非預期斷線，一律重連。
+        // 不能用關閉碼判斷：伺服器端的正常關閉同樣是 1000
+        if (reconnectAttempts.value < maxReconnectAttempts) {
           scheduleReconnect()
         }
       }
@@ -301,12 +316,17 @@ export const useWebSocketStore = defineStore('websocket', () => {
     forceTokenRefresh = false
 
     if (socket.value) {
+      // 先摘掉事件處理器：主動斷線不應觸發自動重連
+      socket.value.onclose = null
+      socket.value.onerror = null
+      socket.value.onmessage = null
       socket.value.close(1000, 'Client disconnect')
       socket.value = null
     }
 
     connectionState.value = ConnectionState.DISCONNECTED
-    reconnectAttempts.value = maxReconnectAttempts // 防止自動重連
+    // 歸零而非卡在上限：否則下次登入後第一次連線若失敗就完全不會重試
+    reconnectAttempts.value = 0
   }
 
   /**
@@ -469,22 +489,31 @@ export const useWebSocketStore = defineStore('websocket', () => {
       { immediate: true }
     )
 
-    // REST 流程刷新 token 成功（api/client.js 觸發）：
-    // 若 WS 已斷線且重試已放棄，用新 token 重新連線，避免聊天/通知停擺到重新整理頁面
-    if (typeof window !== 'undefined') {
-      window.addEventListener('token-refreshed', () => {
-        if (connectionState.value !== ConnectionState.DISCONNECTED) return
-        if (!userStore.accessToken || !userStore.user?.id) return
+    // 斷線後的「復活」時機：重試有次數上限（約 3.5 分鐘後放棄），
+    // 之後只要出現連線可能恢復的訊號就重新計數再試，避免聊天／通知停擺到重新整理頁面
+    const revive = (reason) => {
+      if (connectionState.value !== ConnectionState.DISCONNECTED) return
+      if (!userStore.accessToken || !userStore.user?.id) return
 
-        logger.log('[GlobalWS] Token refreshed while disconnected, reconnecting...')
-        if (reconnectTimer) {
-          clearTimeout(reconnectTimer)
-          reconnectTimer = null
-        }
-        reconnectAttempts.value = 0
-        connect().catch((err) => {
-          logger.error('[GlobalWS] Reconnect after token refresh failed:', err?.message)
-        })
+      logger.log(`[GlobalWS] ${reason}, reconnecting...`)
+      if (reconnectTimer) {
+        clearTimeout(reconnectTimer)
+        reconnectTimer = null
+      }
+      reconnectAttempts.value = 0
+      connect().catch((err) => {
+        logger.error(`[GlobalWS] Reconnect failed (${reason}):`, err?.message)
+      })
+    }
+
+    if (typeof window !== 'undefined') {
+      // REST 流程刷新 token 成功（api/client.js 觸發）
+      window.addEventListener('token-refreshed', () => revive('Token refreshed'))
+      // 網路恢復（離開隧道、Wi-Fi 重新連上）
+      window.addEventListener('online', () => revive('Network back online'))
+      // 分頁回到前景（手機解鎖、切回瀏覽器）
+      document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'visible') revive('Tab visible again')
       })
     }
   }

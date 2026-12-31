@@ -128,17 +128,29 @@ const isGif = computed(() => {
   return props.message.message_type === 'GIF'
 })
 
+// 只顯示本站上傳的圖片：外部網址放進 <img src> 會讓瀏覽器自動向對方的伺服器
+// 發出請求（洩漏 IP 與裝置資訊）。後端也會驗證，這裡是第二道防線
+const BROKEN_IMAGE = '/default-avatar.svg'
+const safeImageUrl = (url) =>
+  typeof url === 'string' && url.startsWith('/uploads/') && !url.includes('..') ? url : BROKEN_IMAGE
+
 // 解析圖片內容
 const imageContent = computed(() => {
   if (!isImageMessage.value) return null
+  let parsed
   try {
-    return JSON.parse(props.message.content)
+    parsed = JSON.parse(props.message.content)
   } catch {
     // 如果解析失敗，假設 content 本身就是 URL
-    return {
+    parsed = {
       image_url: props.message.content,
       thumbnail_url: props.message.content
     }
+  }
+  return {
+    ...parsed,
+    image_url: safeImageUrl(parsed?.image_url),
+    thumbnail_url: safeImageUrl(parsed?.thumbnail_url)
   }
 })
 

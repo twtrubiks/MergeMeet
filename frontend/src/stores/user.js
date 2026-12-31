@@ -16,6 +16,7 @@
 import { defineStore } from 'pinia'
 import { ref, computed } from 'vue'
 import { authAPI } from '@/api/auth'
+import { refreshAuthToken } from '@/api/client'
 import { logger } from '@/utils/logger'
 import { decodeJwtPayload, isJwtExpired } from '@/utils/jwt'
 
@@ -220,6 +221,14 @@ export const useUserStore = defineStore('user', () => {
       // 更新用戶狀態
       if (user.value) {
         user.value.email_verified = true
+      }
+
+      // 換發一組新 token：JWT 裡的 email_verified 是簽發當下的值，
+      // 不換的話重新整理頁面會從舊 token 讀到「未驗證」，又被導回驗證頁
+      try {
+        await refreshAuthToken()
+      } catch (refreshError) {
+        logger.warn('驗證成功，但換發 token 失敗（重新登入後即恢復正常）:', refreshError?.message)
       }
 
       return true

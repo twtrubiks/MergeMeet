@@ -27,6 +27,8 @@ import { useWebSocketStore } from '@/stores/websocket'
 import { useNotificationStore } from '@/stores/notification'
 import { useChatStore } from '@/stores/chat'
 import { useProfileStore } from '@/stores/profile'
+import { useDiscoveryStore } from '@/stores/discovery'
+import { useSafetyStore } from '@/stores/safety'
 import NavBar from '@/components/layout/NavBar.vue'
 
 const userStore = useUserStore()
@@ -34,6 +36,8 @@ const wsStore = useWebSocketStore()
 const notificationStore = useNotificationStore()
 const chatStore = useChatStore()
 const profileStore = useProfileStore()
+const discoveryStore = useDiscoveryStore()
+const safetyStore = useSafetyStore()
 
 // 初始化：從 token 恢復用戶資料
 onMounted(() => {
@@ -65,9 +69,13 @@ watch(
       ])
     } else {
       // 用戶登出時，重置狀態
+      // 每個存有用戶資料的 Store 都要清：同一瀏覽器換帳號登入時，
+      // 殘留的配對、喜歡我的人、封鎖名單、可收回的卡片會被下一位用戶看到或操作到
       profileStore.$reset()
       notificationStore.$reset()
       chatStore.$reset()
+      discoveryStore.$reset()
+      safetyStore.$reset()
     }
   },
   { immediate: true } // 頁面載入時立即執行，處理刷新情況

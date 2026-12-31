@@ -450,7 +450,9 @@ const startRedirectCountdown = () => {
 
 // 導向登入頁
 const goToLogin = () => {
-  userStore.logout()
+  // 改密碼成功時後端已撤銷所有 token 並清除 Cookie，只需清本地狀態；
+  // 再呼叫 logout API 只會得到 401 並跳出「登入已過期」的提示
+  userStore.clearTokens()
   router.push('/login')
 }
 

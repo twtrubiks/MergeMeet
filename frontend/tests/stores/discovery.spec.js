@@ -352,11 +352,7 @@ describe('Discovery Store', () => {
 
       expect(store.matchCount).toBe(0)
 
-      store.matches = [
-        { match_id: 'match1' },
-        { match_id: 'match2' },
-        { match_id: 'match3' }
-      ]
+      store.matches = [{ match_id: 'match1' }, { match_id: 'match2' }, { match_id: 'match3' }]
 
       expect(store.matchCount).toBe(3)
     })
@@ -627,6 +623,63 @@ describe('Discovery Store', () => {
 
       expect(store.lastPassedCandidate).toBeNull()
       expect(store.canRewind).toBe(false)
+    })
+  })
+
+  describe('卡堆與動作結果的一致性', () => {
+    const card = (id) => ({ user_id: id, display_name: id })
+
+    it('配對成功但重新取得配對列表失敗：喜歡仍算成功，不留下錯誤', async () => {
+      const store = useDiscoveryStore()
+      store.candidates = [card('user1')]
+      store.currentCandidate = card('user1')
+      apiClient.post.mockResolvedValue({ data: { liked: true, is_match: true, match_id: 'm1' } })
+      apiClient.get.mockRejectedValue(new Error('network'))
+
+      const result = await store.likeUser('user1')
+
+      expect(result.is_match).toBe(true)
+      expect(store.lastMatchedUser.user_id).toBe('user1')
+      expect(store.error).toBeNull()
+    })
+
+    it('晚到的 browse 回應不會把剛喜歡／跳過的人放回卡堆', async () => {
+      const store = useDiscoveryStore()
+      apiClient.post.mockResolvedValue({ data: { liked: true, is_match: false } })
+      await store.likeUser('user1')
+      await store.passUser('user2')
+      apiClient.get.mockResolvedValue({ data: [card('user1'), card('user2'), card('user3')] })
+
+      await store.browseCandidates()
+
+      expect(store.candidates.map((c) => c.user_id)).toEqual(['user3'])
+      expect(store.currentCandidate.user_id).toBe('user3')
+    })
+
+    it('收回跳過後，該用戶可以再次出現在卡堆', async () => {
+      const store = useDiscoveryStore()
+      store.candidates = [card('user2')]
+      store.currentCandidate = card('user2')
+      apiClient.post.mockResolvedValue({ data: { passed: true } })
+      await store.passUser('user2')
+      apiClient.delete.mockResolvedValue({ data: { rewound: true } })
+      await store.rewindLastPass()
+      apiClient.get.mockResolvedValue({ data: [card('user2')] })
+
+      await store.browseCandidates()
+
+      expect(store.candidates.map((c) => c.user_id)).toEqual(['user2'])
+    })
+
+    it('removeCandidate 依 user_id 移除，不受卡堆順序改變影響', () => {
+      const store = useDiscoveryStore()
+      store.candidates = [card('a'), card('b'), card('c')]
+      store.currentCandidate = card('a')
+
+      store.removeCandidate('b')
+
+      expect(store.candidates.map((c) => c.user_id)).toEqual(['a', 'c'])
+      expect(store.currentCandidate.user_id).toBe('a')
     })
   })
 })

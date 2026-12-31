@@ -76,8 +76,9 @@ const userStore = useUserStore()
 /**
  * 處理登出
  */
-const handleLogout = () => {
-  userStore.logout()
+const handleLogout = async () => {
+  // 等登出完成再跳轉：token 還沒清掉時路由守衛會把人導回原頁
+  await userStore.logout()
   router.push('/login')
 }
 </script>

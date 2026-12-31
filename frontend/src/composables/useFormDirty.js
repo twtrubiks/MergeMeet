@@ -108,7 +108,9 @@ export function useFormDirty(formData, originalData, options = {}) {
    * 標記當前狀態為乾淨（通常在儲存成功後調用）
    */
   const setClean = () => {
-    setSnapshot()
+    // 以「目前表單內容」為新的基準。不能用 setSnapshot()：它優先取 originalData，
+    // 那是編輯前的舊值，儲存後表單會立刻又被判定為「有未儲存的變更」
+    originalSnapshot.value = JSON.parse(JSON.stringify(formData.value))
   }
 
   /**

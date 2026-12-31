@@ -1736,8 +1736,9 @@ const getAppealStatusColor = (status) => {
 }
 
 // 登出
-const handleLogout = () => {
-  userStore.logout()
+const handleLogout = async () => {
+  // 等登出完成再跳轉：token 還沒清掉時路由守衛會把 /admin/login 導回後台
+  await userStore.logout()
   router.push('/admin/login')
 }
 
