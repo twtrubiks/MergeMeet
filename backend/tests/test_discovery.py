@@ -11,8 +11,9 @@ from dateutil.relativedelta import relativedelta
 from geoalchemy2.functions import ST_MakePoint, ST_SetSRID
 from httpx import AsyncClient
 from PIL import Image
-from sqlalchemy import insert, select, update
+from sqlalchemy import func, insert, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import selectinload
 
 from app.api.discovery import FREE_DAILY_LIKE_LIMIT
 from app.models.match import BlockedUser, Like, Pass
@@ -2207,3 +2208,156 @@ async def test_rewind_only_deletes_own_pass(
         select(Pass).where(Pass.from_user_id == bob_user_id, Pass.to_user_id == alice_user_id)
     )
     assert result.scalar_one_or_none() is not None
+
+
+# ==================== 推薦排序：資料庫對整個候選池計分 ====================
+
+
+@pytest.mark.asyncio
+async def test_browse_best_match_found_regardless_of_user_id(
+    client: AsyncClient, viewer_with_profile: dict, test_db: AsyncSession
+):
+    """最適合的人即使 user_id 最大，也要排在第一位
+
+    回歸測試：舊實作依 user_id 分批撈（每批 limit*3 筆），湊滿 limit 就停再排序，
+    排到的只是「前幾批裡的高分者」。40 個 44 分的候選人第一批就湊滿 5 筆，
+    排在掃描順序尾端的 46 分候選人永遠不會出現。
+    """
+    await _create_candidate_pool(
+        test_db,
+        40,
+        prefix="ordinary",
+        latitude=25.034,
+        last_active=datetime.now(UTC),
+        id_start=1,
+    )
+    await _create_candidate_pool(
+        test_db,
+        1,
+        prefix="bestmatch",
+        latitude=25.034,
+        last_active=datetime.now(UTC),
+        id_start=10**9,
+    )
+    await test_db.execute(
+        update(Profile).where(Profile.display_name == "bestmatch0").values(bio="喜歡爬山")
+    )
+    await test_db.commit()
+
+    response = await client.get(
+        "/api/discovery/browse?limit=5", headers=viewer_with_profile["headers"]
+    )
+
+    assert response.status_code == 200
+    candidates = response.json()
+    assert len(candidates) == 5
+    assert candidates[0]["display_name"] == "bestmatch0"
+    assert [c["match_score"] for c in candidates] == [46.0, 44.0, 44.0, 44.0, 44.0]
+
+
+@pytest.mark.asyncio
+async def test_sql_match_score_agrees_with_displayed_score(
+    viewer_with_profile: dict, test_db: AsyncSession
+):
+    """排序用的 SQL 分數必須與卡片顯示的分數（calculate_match_score）逐項一致
+
+    兩套實作若漂移，卡堆順序就會和畫面上的百分比對不起來。
+    每個評分因素都取跨越級距的值，並涵蓋 REJECTED 照片不計、空字串自介不計。
+    """
+    now = datetime.now(UTC)
+    variants = [
+        # (緯度, 距今幾小時活躍, 自介, 照片狀態, 信任分, 共同興趣數)
+        (25.034, 0.5, "喜歡爬山", ["APPROVED", "PENDING", "REJECTED"], 80, 2),
+        (25.09, 5, "", ["APPROVED"] * 8, 55, 0),
+        (25.20, 48, None, [], 35, 1),
+        (25.40, 100, "嗨", ["REJECTED"], 25, 6),
+        (25.47, 500, None, ["PENDING"], 10, 3),
+        (25.034, None, "嗨", ["APPROVED", "APPROVED"], 70, 5),
+    ]
+    viewer_id = await _viewer_user_id(test_db, viewer_with_profile)
+    viewer = (
+        await test_db.execute(select(Profile).where(Profile.user_id == viewer_id))
+    ).scalar_one()
+    tags = [InterestTag(name=f"一致性興趣{i}", category="test") for i in range(6)]
+    test_db.add_all(tags)
+    await test_db.flush()
+    await test_db.execute(
+        insert(profile_interests),
+        [{"profile_id": viewer.id, "interest_id": tag.id} for tag in tags],
+    )
+
+    for i, (latitude, hours_ago, bio, photo_statuses, trust, common) in enumerate(variants):
+        await _create_candidate_pool(
+            test_db,
+            1,
+            prefix=f"variant{i}_",
+            latitude=latitude,
+            last_active=now - timedelta(hours=hours_ago) if hours_ago is not None else None,
+        )
+        profile = (
+            await test_db.execute(select(Profile).where(Profile.display_name == f"variant{i}_0"))
+        ).scalar_one()
+        profile.bio = bio
+        for order, moderation_status in enumerate(photo_statuses):
+            test_db.add(
+                Photo(
+                    profile_id=profile.id,
+                    url=f"/uploads/v{i}_{order}.jpg",
+                    display_order=order,
+                    moderation_status=moderation_status,
+                )
+            )
+        if common:
+            await test_db.execute(
+                insert(profile_interests),
+                [{"profile_id": profile.id, "interest_id": tag.id} for tag in tags[:common]],
+            )
+        await test_db.execute(
+            update(User).where(User.id == profile.user_id).values(trust_score=trust)
+        )
+    await test_db.commit()
+    test_db.expire_all()
+
+    service = matching_service.matching_service
+    viewer = (
+        await test_db.execute(
+            select(Profile)
+            .where(Profile.user_id == viewer_id)
+            .options(selectinload(Profile.interests))
+        )
+    ).scalar_one()
+    distance_km = func.ST_Distance(Profile.location, viewer.location, True) / 1000
+    query = (
+        service._candidate_query(viewer_id, viewer, min_age=18, max_age=99, max_distance_km=500)
+        .add_columns(
+            distance_km.label("distance_km"),
+            service._match_score_sql(viewer, distance_km, now).label("sql_score"),
+        )
+        .options(
+            selectinload(Profile.user),
+            selectinload(Profile.photos),
+            selectinload(Profile.interests),
+        )
+    )
+    rows = (await test_db.execute(query)).all()
+    assert len(rows) == len(variants)
+
+    viewer_interests = [tag.name for tag in viewer.interests]
+    scores = {}
+    for profile, distance, sql_score in rows:
+        python_score = service.calculate_match_score(
+            {"interests": viewer_interests},
+            {
+                "interests": [tag.name for tag in profile.interests],
+                "distance_km": distance,
+                "last_active": profile.last_active,
+                "photo_count": len(profile.public_photos),
+                "bio": profile.bio,
+                "trust_score": profile.user.trust_score,
+            },
+        )
+        assert float(sql_score) == python_score, profile.display_name
+        scores[profile.display_name] = python_score
+
+    # 防呆：樣本確實涵蓋不同級距，而不是全部同分
+    assert len(set(scores.values())) == len(variants)

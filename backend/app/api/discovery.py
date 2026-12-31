@@ -280,6 +280,19 @@ async def _validate_like_request(
     if result.scalar_one_or_none():
         return False, status.HTTP_400_BAD_REQUEST, "已經喜歡過此用戶", None
 
+    # 任一方封鎖了對方就不能喜歡（否則被封鎖者仍能送出喜歡、甚至促成配對後傳訊息）
+    # 回應與「不存在」相同，不透露封鎖狀態
+    result = await db.execute(
+        select(BlockedUser.id).where(
+            or_(
+                and_(BlockedUser.blocker_id == current_user.id, BlockedUser.blocked_id == user_id),
+                and_(BlockedUser.blocker_id == user_id, BlockedUser.blocked_id == current_user.id),
+            )
+        )
+    )
+    if result.first():
+        return False, status.HTTP_404_NOT_FOUND, "用戶不存在或不可見", None
+
     # 檢查對方用戶是否存在且可見（排除已停用/已刪除帳號）
     result = await db.execute(
         select(Profile)
@@ -313,6 +326,14 @@ async def _create_like_record(
     Returns:
         (success, status_code, error_detail, like_record)
     """
+    # 同一對用戶的喜歡必須依序處理：兩人同時互相喜歡時，雙方交易都看不到對方
+    # 尚未提交的 Like，結果兩筆 Like 都寫入卻沒有配對，之後也無法補救。
+    # 以排序後的用戶對取交易級 advisory lock，後到者等前者提交後才繼續。
+    first_id, second_id = sorted((str(from_user_id), str(to_user_id)))
+    await db.execute(
+        select(func.pg_advisory_xact_lock(func.hashtextextended(f"like:{first_id}:{second_id}", 0)))
+    )
+
     like = Like(from_user_id=from_user_id, to_user_id=to_user_id)
     db.add(like)
 
@@ -543,10 +564,21 @@ async def _check_and_increment_daily_like(user_id: uuid.UUID) -> tuple[bool, int
         if new_count > FREE_DAILY_LIKE_LIMIT:
             await conn.decr(key)
             return False, new_count - 1
+
         return True, new_count
     except (ConnectionError, redis.RedisError):
         logger.warning(f"Redis unavailable, skipping daily like limit for user {user_id}")
         return True, -1
+
+
+async def _refund_daily_like(user_id: uuid.UUID) -> None:
+    """退還一次每日喜歡額度（喜歡沒有成立時呼叫）"""
+    try:
+        conn = await redis_client.get_connection()
+        today = datetime.now(UTC).strftime("%Y-%m-%d")
+        await conn.decr(f"like:daily:{user_id}:{today}")
+    except (ConnectionError, redis.RedisError):
+        logger.warning(f"Redis unavailable, daily like not refunded for user {user_id}")
 
 
 @router.post("/like/{user_id}", response_model=LikeResponse)
@@ -565,8 +597,11 @@ async def like_user(
     4. 提交事務
     5. 發送通知
     """
+    # rollback 會讓 current_user 的屬性過期，之後還要用到的 id 先取出
+    liker_id = current_user.id
+
     # 0. 檢查每日喜歡次數限制（原子性 INCR-then-check）
-    allowed, _count = await _check_and_increment_daily_like(current_user.id)
+    allowed, _count = await _check_and_increment_daily_like(liker_id)
     if not allowed:
         tomorrow = (datetime.now(UTC) + timedelta(days=1)).replace(
             hour=0, minute=0, second=0, microsecond=0, tzinfo=UTC
@@ -581,28 +616,29 @@ async def like_user(
             },
         )
 
-    # 1. 驗證請求
-    is_valid, status_code, error, _ = await _validate_like_request(user_id, current_user, db)
-    if not is_valid:
-        raise HTTPException(status_code=status_code, detail=error)
-
-    # 2. 創建 Like 記錄
-    success, status_code, error, _ = await _create_like_record(current_user.id, user_id, db)
-    if not success:
-        raise HTTPException(status_code=status_code, detail=error)
-
-    # 3. 檢查互相喜歡並創建配對
-    is_match, match_id, error = await _check_mutual_like_and_create_match(
-        current_user.id, user_id, db
-    )
-    if error:
-        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=error)
-
-    # 4. 提交事務
+    # 額度已先扣（原子性檢查需要），喜歡沒有成立就退還：
+    # 重複點擊、對方已不可見等失敗不該消耗每日次數
     try:
+        # 1. 驗證請求
+        is_valid, status_code, error, _ = await _validate_like_request(user_id, current_user, db)
+        if not is_valid:
+            raise HTTPException(status_code=status_code, detail=error)
+
+        # 2. 創建 Like 記錄
+        success, status_code, error, _ = await _create_like_record(liker_id, user_id, db)
+        if not success:
+            raise HTTPException(status_code=status_code, detail=error)
+
+        # 3. 檢查互相喜歡並創建配對
+        is_match, match_id, error = await _check_mutual_like_and_create_match(liker_id, user_id, db)
+        if error:
+            raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=error)
+
+        # 4. 提交事務
         await db.commit()
     except Exception:
         await db.rollback()
+        await _refund_daily_like(liker_id)
         raise
 
     # 5. 信任分數調整
@@ -612,12 +648,12 @@ async def like_user(
 
     # 配對成功時：雙方各 +2 分
     if is_match:
-        await TrustScoreService.adjust_score(db, current_user.id, "match_created")
+        await TrustScoreService.adjust_score(db, liker_id, "match_created")
         await TrustScoreService.adjust_score(db, user_id, "match_created")
-        logger.info(f"Trust score +2 for users {current_user.id} and {user_id} (match_created)")
+        logger.info(f"Trust score +2 for users {liker_id} and {user_id} (match_created)")
 
     # 6. 發送通知
-    await _send_like_notifications(is_match, match_id, current_user.id, user_id, db)
+    await _send_like_notifications(is_match, match_id, liker_id, user_id, db)
 
     return LikeResponse(liked=True, is_match=is_match, match_id=match_id)
 

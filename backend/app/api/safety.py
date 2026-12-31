@@ -4,14 +4,15 @@ import logging
 import uuid
 
 from fastapi import APIRouter, Depends, HTTPException, status
-from sqlalchemy import and_, func, or_, select
+from sqlalchemy import and_, delete, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db
 from app.core.dependencies import get_current_user
-from app.models.match import BlockedUser, Match
+from app.models.match import BlockedUser, Like, Match
 from app.models.profile import Profile
 from app.models.report import Report
+from app.models.trust_score_log import TrustScoreLog
 from app.models.user import User
 from app.schemas.safety import (
     BlockedUserResponse,
@@ -87,11 +88,36 @@ async def block_user(
         match.unmatched_at = func.now()
         match.unmatched_by = current_user.id
 
+    # 清除雙方之間的喜歡記錄：留著的話，對方之後按喜歡會與封鎖前的單向喜歡湊成配對
+    await db.execute(
+        delete(Like).where(
+            or_(
+                and_(Like.from_user_id == current_user.id, Like.to_user_id == user_id),
+                and_(Like.from_user_id == user_id, Like.to_user_id == current_user.id),
+            )
+        )
+    )
+
+    # 同一封鎖者對同一人只扣一次分：否則反覆「封鎖 → 解除」就能把任何人的信任分扣到底
+    penalty_reason = f"blocked_by:{current_user.id}"
+    already_penalized = (
+        await db.execute(
+            select(TrustScoreLog.id)
+            .where(
+                TrustScoreLog.user_id == user_id,
+                TrustScoreLog.action == "blocked",
+                TrustScoreLog.reason == penalty_reason,
+            )
+            .limit(1)
+        )
+    ).first() is not None
+
     await db.commit()
 
     # 信任分數減分：被封鎖者 -2 分
-    await TrustScoreService.adjust_score(db, user_id, "blocked")
-    logger.info(f"Trust score -2 for user {user_id} (blocked)")
+    if not already_penalized:
+        await TrustScoreService.adjust_score(db, user_id, "blocked", reason=penalty_reason)
+        logger.info(f"Trust score -2 for user {user_id} (blocked)")
 
     return {"blocked": True, "message": "已封鎖用戶", "match_cancelled": match is not None}
 

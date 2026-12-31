@@ -5,20 +5,29 @@ from datetime import UTC, datetime, timedelta
 
 from dateutil.relativedelta import relativedelta
 from geoalchemy2.functions import ST_DWithin
-from sqlalchemy import Select, and_, case, exists, func, or_, select, union_all
+from sqlalchemy import (
+    ColumnElement,
+    Select,
+    and_,
+    case,
+    desc,
+    exists,
+    func,
+    literal,
+    or_,
+    select,
+    union_all,
+)
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.models.match import BlockedUser, Like, Match, Pass
-from app.models.profile import Profile
+from app.models.profile import Photo, Profile, profile_interests
 from app.models.user import User
 from app.schemas.discovery import ExpandSuggestion, ProfileCard
 
 # 配對分數最低門檻（低於此分數的用戶不會出現在探索列表）
 MIN_MATCH_SCORE = 15.0
-
-# browse_candidates 分批撈取的批次上限（避免極端情況下掃描整個候選池）
-MAX_BROWSE_BATCHES = 10
 
 # 「已喜歡我」的候選人排序加權（只影響排序，不寫進回傳的 match_score）
 # 把註定會成的配對推前，但採保守加分而非強制置頂，避免低品質暗戀者洗版整個卡堆
@@ -208,7 +217,7 @@ class MatchingService:
         回傳 ``select(Profile)``，呼叫端可再 ``add_columns`` / ``options`` / ``order_by``，
         或包成 subquery 做 count。
         """
-        today = datetime.today().date()
+        today = datetime.now(UTC).date()
         max_birth_date = today - relativedelta(years=min_age)
         min_birth_date = today - relativedelta(years=max_age + 1)
 
@@ -274,6 +283,81 @@ class MatchingService:
         ).subquery("excluded")
         return query.where(Profile.user_id.notin_(select(excluded_users.c.user_id)))
 
+    def _match_score_sql(
+        self, my_profile: Profile, distance_km: ColumnElement, now: datetime
+    ) -> ColumnElement:
+        """配對分數的 SQL 版本，供資料庫直接依分數排序
+
+        規則必須與 ``calculate_match_score`` 完全一致（卡片顯示的分數由後者計算，
+        tests/test_discovery.py 有逐項比對兩者的測試）。
+
+        需搭配 ``_candidate_query``（已 join User）使用。
+        """
+        # 1. 興趣匹配：每個共同興趣 10 分，最高 50 分
+        viewer_interest_ids = [interest.id for interest in my_profile.interests]
+        if viewer_interest_ids:
+            common_interests = (
+                select(func.count())
+                .select_from(profile_interests)
+                .where(
+                    profile_interests.c.profile_id == Profile.id,
+                    profile_interests.c.interest_id.in_(viewer_interest_ids),
+                )
+                .correlate(Profile)
+                .scalar_subquery()
+            )
+            interest_score = func.least(common_interests * 10, 50)
+        else:
+            interest_score = literal(0)
+
+        # 2. 距離：最高 20 分
+        distance_score = case(
+            (distance_km < 5, 20),
+            (distance_km < 10, 15),
+            (distance_km < 25, 10),
+            (distance_km < 50, 5),
+            else_=0,
+        )
+
+        # 3. 活躍度：最高 20 分
+        activity_score = case(
+            (Profile.last_active.is_(None), 0),
+            (Profile.last_active > now - timedelta(hours=1), 20),
+            (Profile.last_active > now - timedelta(hours=24), 15),
+            (Profile.last_active > now - timedelta(hours=72), 10),
+            (Profile.last_active > now - timedelta(hours=168), 5),
+            else_=0,
+        )
+
+        # 4. 檔案完整度：公開照片每張 0.5 分（最多 3 分）+ 自我介紹 2 分
+        public_photo_count = (
+            select(func.count())
+            .select_from(Photo)
+            .where(
+                Photo.profile_id == Profile.id,
+                Photo.moderation_status.is_distinct_from("REJECTED"),
+            )
+            .correlate(Profile)
+            .scalar_subquery()
+        )
+        completeness_score = func.least(public_photo_count * 0.5, 3) + case(
+            (func.coalesce(Profile.bio, "") != "", 2), else_=0
+        )
+
+        # 5. 信任分數：最高 5 分
+        trust_weight = case(
+            (User.trust_score >= 70, 5.0),
+            (User.trust_score >= 50, 4.0),
+            (User.trust_score >= 30, 2.5),
+            (User.trust_score >= 20, 1.0),
+            else_=0.0,
+        )
+
+        return func.least(
+            interest_score + distance_score + activity_score + completeness_score + trust_weight,
+            100,
+        )
+
     async def browse_candidates(
         self,
         db: AsyncSession,
@@ -284,18 +368,17 @@ class MatchingService:
         """瀏覽可配對候選人
 
         依偏好設定（年齡、距離、性別）過濾，排除已喜歡、已配對、已封鎖（雙向）、
-        24h 內跳過的用戶，計算配對分數後過濾低分者並依分數排序。
+        24h 內跳過的用戶，由資料庫對「整個候選池」計分排序後取前 limit 筆。
 
-        「已喜歡我」的候選人優先曝光：DB 掃描順序排前（確保會被撈到）、
-        豁免 MIN_MATCH_SCORE 門檻、排序加 LIKED_ME_SORT_BONUS。
+        分數在 SQL 計算（_match_score_sql）：先依 user_id 分批撈、湊滿就停再排序的做法，
+        排到的只是「前幾批裡的高分者」，user_id 較大的人即使最適合也很難曝光。
+
+        「已喜歡我」的候選人優先曝光：豁免 MIN_MATCH_SCORE 門檻、排序加 LIKED_ME_SORT_BONUS。
         此訊號只用於排序，**不可**透過 ProfileCard 洩漏給前端。
 
-        空池放寬：合格池（>= MIN_MATCH_SCORE）耗盡時，改回傳掃描到的低分候選人，
+        空池放寬：合格池（>= MIN_MATCH_SCORE）為空時，改回傳低分候選人，
         避免用戶撞上「沒有更多候選人」死路。門檻是內部實作細節，用戶無感，
         故不回報放寬狀態；距離／年齡等用戶自訂偏好則由 expand_suggestions 另行建議。
-
-        分批撈取：每批 limit*3 筆，過濾低分者後不足 limit 筆就再撈下一批，
-        直到湊滿、掃完候選池或達 MAX_BROWSE_BATCHES 上限。
 
         Args:
             db: 資料庫 session
@@ -309,24 +392,31 @@ class MatchingService:
         min_age = my_profile.min_age_preference or 18
         max_age = my_profile.max_age_preference or 99
         max_distance_km = my_profile.max_distance_km or 50
-        today = datetime.today().date()
 
-        # 計算距離作為標籤，避免 N+1 查詢
-        distance_label = (
+        now = datetime.now(UTC)
+        today = now.date()
+
+        # 計算距離（公里），同時作為卡片欄位與距離分數的來源，避免 N+1 查詢
+        distance_km_expr = (
             func.ST_Distance(
                 Profile.location,
                 my_profile.location,
                 True,  # use_spheroid=True
             )
-            / 1000  # 轉換為公里
-        ).label("distance_km")
+            / 1000
+        )
 
-        # 已喜歡我的候選人先掃（否則湊滿 limit 就停，排在後面批次的永遠撈不到）
         liked_me = exists(
             select(Like.id).where(
                 Like.from_user_id == Profile.user_id, Like.to_user_id == viewer_id
             )
         )
+        score = self._match_score_sql(my_profile, distance_km_expr, now)
+        # 合格：達門檻，或已喜歡我（配對必成，不該被門檻擋掉）
+        qualified = case((or_(score >= MIN_MATCH_SCORE, liked_me), 1), else_=0).label("qualified")
+        # 排序分數含 liked_me 加權；卡片的 match_score 維持真實分數
+        sort_score = (score + case((liked_me, LIKED_ME_SORT_BONUS), else_=0)).label("sort_score")
+
         query = (
             self._candidate_query(
                 viewer_id,
@@ -335,59 +425,49 @@ class MatchingService:
                 max_age=max_age,
                 max_distance_km=max_distance_km,
             )
-            .add_columns(distance_label)
+            .add_columns(distance_km_expr.label("distance_km"), qualified, sort_score)
             .options(
                 selectinload(Profile.user),
                 selectinload(Profile.photos),
                 selectinload(Profile.interests),
             )
-            # 固定排序（喜歡我的優先，其餘依 user_id），確保 offset 分頁不重複、不遺漏
-            .order_by(case((liked_me, 0), else_=1), Profile.user_id)
+            # 合格者優先，其次依排序分數；user_id 作為同分時的穩定次序
+            .order_by(desc(qualified), desc(sort_score), Profile.user_id)
+            .limit(limit)
         )
+        rows = (await db.execute(query)).all()
 
-        # 瀏覽者資料（每批共用；評分只用到興趣，偏好條件已在查詢中過濾）
+        # 合格池非空就只回傳合格者；為空才放寬門檻，回傳低分候選人
+        if rows and rows[0].qualified:
+            rows = [row for row in rows if row.qualified]
+
+        # 瀏覽者資料（評分只用到興趣，偏好條件已在查詢中過濾）
         user_data = {"interests": [interest.name for interest in my_profile.interests]}
 
-        liked_me_ids: set[uuid.UUID] = set(
-            (
-                await db.execute(select(Like.from_user_id).where(Like.to_user_id == viewer_id))
-            ).scalars()
-        )
+        cards: list[ProfileCard] = []
+        for profile, distance_km, _qualified, _sort_score in rows:
+            # 計算年齡
+            age = relativedelta(today, profile.user.date_of_birth).years
 
-        batch_size = limit * 3
-        # (排序分數, 卡片)：排序分數含 liked_me 加權，卡片的 match_score 維持真實分數
-        scored_cards: list[tuple[float, ProfileCard]] = []
-        # 低於門檻者另存，只在合格池為空時作為放寬結果回傳
-        below_threshold: list[tuple[float, ProfileCard]] = []
+            # 取得興趣標籤與照片（僅公開可見照片，排除審核駁回）
+            interests = [interest.name for interest in profile.interests]
+            photos = [photo.url for photo in profile.public_photos]
 
-        for batch_index in range(MAX_BROWSE_BATCHES):
-            result = await db.execute(query.offset(batch_index * batch_size).limit(batch_size))
-            rows = result.all()
+            # 卡片顯示的配對分數
+            match_score = self.calculate_match_score(
+                user_data,
+                {
+                    "interests": interests,
+                    "distance_km": distance_km,
+                    "last_active": profile.last_active,
+                    "photo_count": len(photos),
+                    "bio": profile.bio,
+                    "trust_score": profile.user.trust_score,
+                },
+            )
 
-            for profile, distance_km in rows:
-                # 計算年齡
-                age = relativedelta(today, profile.user.date_of_birth).years
-
-                # 取得興趣標籤與照片（僅公開可見照片，排除審核駁回）
-                interests = [interest.name for interest in profile.interests]
-                photos = [photo.url for photo in profile.public_photos]
-
-                # 計算配對分數
-                match_score = self.calculate_match_score(
-                    user_data,
-                    {
-                        "interests": interests,
-                        "distance_km": distance_km,
-                        "last_active": profile.last_active,
-                        "photo_count": len(photos),
-                        "bio": profile.bio,
-                        "trust_score": profile.user.trust_score,
-                    },
-                )
-
-                is_liked_me = profile.user_id in liked_me_ids
-                sort_score = match_score + (LIKED_ME_SORT_BONUS if is_liked_me else 0)
-                card = ProfileCard(
+            cards.append(
+                ProfileCard(
                     user_id=profile.user_id,
                     display_name=profile.display_name,
                     age=age,
@@ -400,24 +480,9 @@ class MatchingService:
                     photos=photos,
                     match_score=round(match_score, 1),
                 )
+            )
 
-                # 低於門檻者先擱置（已喜歡我的豁免：配對必成，不該被門檻擋掉）
-                if match_score < MIN_MATCH_SCORE and not is_liked_me:
-                    below_threshold.append((sort_score, card))
-                else:
-                    scored_cards.append((sort_score, card))
-
-            # 已湊滿或候選池已掃完
-            if len(scored_cards) >= limit or len(rows) < batch_size:
-                break
-
-        # 合格池耗盡 → 放寬門檻，回傳低分候選人
-        if not scored_cards:
-            scored_cards = below_threshold
-
-        # 依排序分數（含 liked_me 加權）高到低排序並限制返回數量
-        scored_cards.sort(key=lambda item: item[0], reverse=True)
-        return [card for _, card in scored_cards[:limit]]
+        return cards
 
     async def expand_suggestions(
         self,
