@@ -167,6 +167,36 @@ class TestTrustLogsEndpoint:
         assert data[0]["reason"] == "舉報 abc 成立"
         assert data[1]["action"] == "email_verified"
 
+    async def test_peer_reason_includes_related_user_email(
+        self, client: AsyncClient, test_db: AsyncSession, test_user: User, admin_headers: dict
+    ):
+        """原因指向另一位用戶時附上對方 Email；對方不存在或非此類原因則為 None"""
+        peer = User(
+            id=uuid.uuid4(),
+            email="trust_log_peer@example.com",
+            password_hash="dummy_hash",
+            date_of_birth=date(1995, 1, 1),
+            is_active=True,
+        )
+        test_db.add(peer)
+        await test_db.commit()
+
+        await TrustScoreService.adjust_score(test_db, test_user.id, "email_verified")
+        await TrustScoreService.award_from_peer(test_db, test_user.id, "received_like", peer.id)
+        await TrustScoreService.adjust_score(
+            test_db, test_user.id, "blocked", reason=f"blocked_by:{uuid.uuid4()}"
+        )
+
+        response = await client.get(
+            f"/api/admin/users/{test_user.id}/trust-logs", headers=admin_headers
+        )
+
+        assert response.status_code == 200
+        by_action = {log["action"]: log for log in response.json()}
+        assert by_action["received_like"]["related_user_email"] == "trust_log_peer@example.com"
+        assert by_action["blocked"]["related_user_email"] is None
+        assert by_action["email_verified"]["related_user_email"] is None
+
     async def test_user_without_logs_returns_empty_list(
         self, client: AsyncClient, test_user: User, admin_headers: dict
     ):

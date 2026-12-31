@@ -478,6 +478,14 @@ const nextStep = async () => {
       currentStep.value++
       return
     }
+    // 編輯模式：有改動就在這一步存檔，名稱或自介沒通過審核時當場就看得到，
+    // 不必等到第三步按「完成」才被退回
+    if (isEditing.value && isDirty.value) {
+      if (!(await saveBasicChanges())) {
+        return
+      }
+      message.success('基本資料已儲存')
+    }
   }
 
   // 驗證步驟 2（可選提示）
@@ -731,31 +739,51 @@ const saveBasicInfo = async () => {
 }
 
 /**
+ * 儲存編輯中的基本資料
+ * @returns {Promise<boolean>} 是否儲存成功
+ */
+const saveBasicChanges = async () => {
+  let profileData = { ...formData.value }
+  const locationChanged =
+    profileData.gps_location != null ||
+    profileData.location_name !== originalFormData.value?.location_name
+
+  if (locationChanged) {
+    profileData = resolveLocationData(profileData)
+    if (!profileData) {
+      message.error('無法識別該地點，請選擇有效的城市')
+      return false
+    }
+  } else {
+    // 位置沒動就不要送：否則會用「縣市中心座標」蓋掉原本的 GPS 定位
+    // （只改自我介紹，距離配對卻跟著失真），八都以外用 GPS 建檔的人也會存不了
+    delete profileData.gps_location
+    delete profileData.location_name
+  }
+
+  try {
+    await profileStore.updateProfile(profileData)
+  } catch (error) {
+    logger.error('儲存基本資料失敗:', error)
+    message.error(profileStore.error || '儲存失敗，請稍後再試')
+    return false
+  }
+
+  // 以剛存好的內容作為新的比對基準（GPS 座標已送出，不再重複送）
+  formData.value = { ...formData.value, gps_location: null }
+  originalFormData.value = { ...formData.value }
+  return true
+}
+
+/**
  * 提交完整檔案
  */
 const submitProfile = async () => {
   try {
-    // 更新基本資料（如果有修改）
-    if (isEditing.value) {
-      let profileData = { ...formData.value }
-      const locationChanged =
-        profileData.gps_location !== null ||
-        profileData.location_name !== originalFormData.value?.location_name
-
-      if (locationChanged) {
-        profileData = resolveLocationData(profileData)
-        if (!profileData) {
-          message.error('無法識別該地點，請選擇有效的城市')
-          return
-        }
-      } else {
-        // 位置沒動就不要送：否則會用「縣市中心座標」蓋掉原本的 GPS 定位
-        // （只改自我介紹，距離配對卻跟著失真），八都以外用 GPS 建檔的人也會存不了
-        delete profileData.gps_location
-        delete profileData.location_name
-      }
-
-      await profileStore.updateProfile(profileData)
+    // 基本資料通常已在第一步存好；這裡只處理仍有未儲存改動的情況
+    if (isEditing.value && isDirty.value && !(await saveBasicChanges())) {
+      currentStep.value = 1
+      return
     }
 
     // 更新興趣標籤

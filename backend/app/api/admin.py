@@ -347,6 +347,20 @@ async def get_all_users(
     ]
 
 
+# 信任分日誌中指向另一位用戶的原因格式（見 TrustScoreService.award_from_peer、safety.block_user）
+_PEER_REASON_PREFIXES = ("received_like:", "match_created:", "blocked_by:")
+
+
+def _peer_id_from_reason(reason: str | None) -> uuid.UUID | None:
+    """從信任分日誌的原因取出對方用戶 ID；不是這類原因則回傳 None"""
+    if not reason or not reason.startswith(_PEER_REASON_PREFIXES):
+        return None
+    try:
+        return uuid.UUID(reason.split(":", 1)[1])
+    except ValueError:
+        return None
+
+
 @router.get("/users/{user_id}/trust-logs", response_model=list[TrustScoreLogResponse])
 async def get_user_trust_logs(
     user_id: uuid.UUID,
@@ -372,6 +386,15 @@ async def get_user_trust_logs(
     )
     logs = result.scalars().all()
 
+    # 喜歡、配對、封鎖的原因以「動作:對方用戶 ID」記錄（用來防止重複加扣分）。
+    # 管理員看 ID 無從判斷是誰，一併查出對方的 Email
+    peer_ids = {log.id: _peer_id_from_reason(log.reason) for log in logs}
+    peer_emails: dict[uuid.UUID, str] = {}
+    wanted = {peer_id for peer_id in peer_ids.values() if peer_id}
+    if wanted:
+        rows = await db.execute(select(User.id, User.email).where(User.id.in_(wanted)))
+        peer_emails = dict(rows.all())
+
     return [
         TrustScoreLogResponse(
             id=str(log.id),
@@ -379,6 +402,7 @@ async def get_user_trust_logs(
             adjustment=log.adjustment,
             new_score=log.new_score,
             reason=log.reason,
+            related_user_email=peer_emails.get(peer_ids[log.id]),
             created_at=log.created_at,
         )
         for log in logs

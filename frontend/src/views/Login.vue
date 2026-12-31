@@ -12,14 +12,16 @@
         <p>登入 MergeMeet 開始配對</p>
       </div>
 
-      <!-- 鎖定警告 -->
-      <div v-if="isLocked" class="lockout-warning">
-        <div class="lockout-icon"><Icon name="lock" size="xl" decorative /></div>
+      <!-- 鎖定警告：鎖的是單一帳號，表單保留，可以改用其他帳號登入 -->
+      <div v-if="isLocked" class="lockout-warning" role="alert">
+        <div class="lockout-icon"><Icon name="lock" size="lg" decorative /></div>
         <div class="lockout-message">帳號已暫時鎖定</div>
+        <div class="lockout-email">{{ lockedEmail }}</div>
         <div class="lockout-countdown">請於 {{ formatCountdown(lockoutCountdown) }} 後再試</div>
+        <div class="lockout-hint">可以改用其他帳號登入，或使用下方的「忘記密碼」</div>
       </div>
 
-      <form v-else class="auth-form" @submit.prevent="handleLogin">
+      <form class="auth-form" @submit.prevent="handleLogin">
         <!-- Email -->
         <FloatingInput
           id="email"
@@ -113,6 +115,13 @@ const isLoading = computed(() => userStore.isLoading)
 const loginLimitInfo = computed(() => userStore.loginLimitInfo)
 const isLocked = computed(() => loginLimitInfo.value.isLocked)
 
+// 被鎖定的是哪個帳號（鎖定以 Email 為單位）
+const lockedEmail = ref('')
+const normalizeEmail = (email) => (email || '').trim().toLowerCase()
+const isCurrentEmailLocked = computed(
+  () => isLocked.value && normalizeEmail(formData.value.email) === lockedEmail.value
+)
+
 // 倒計時相關
 const lockoutCountdown = ref(0)
 let countdownTimer = null
@@ -151,6 +160,9 @@ watch(
   (newVal) => {
     if (newVal > 0) {
       startCountdown(newVal)
+    } else {
+      // 鎖定解除，或改用其他帳號重新嘗試：停掉倒數，免得歸零時把新的登入狀態清掉
+      clearInterval(countdownTimer)
     }
   }
 )
@@ -167,7 +179,7 @@ onUnmounted(() => {
 
 // 表單驗證
 const isFormValid = computed(() => {
-  return formData.value.email && formData.value.password
+  return formData.value.email && formData.value.password && !isCurrentEmailLocked.value
 })
 
 /**
@@ -175,6 +187,7 @@ const isFormValid = computed(() => {
  */
 const handleLogin = async () => {
   error.value = ''
+  const attemptedEmail = normalizeEmail(formData.value.email)
 
   // 呼叫 API
   const success = await userStore.login({
@@ -190,8 +203,12 @@ const handleLogin = async () => {
     // 登入成功，導向首頁
     router.push('/')
   } else {
-    // 顯示錯誤訊息
-    error.value = userStore.error
+    if (userStore.loginLimitInfo.isLocked) {
+      // 鎖定資訊由上方的警告區塊呈現，欄位下方不重複顯示
+      lockedEmail.value = attemptedEmail
+    } else {
+      error.value = userStore.error
+    }
   }
 }
 </script>
@@ -362,7 +379,7 @@ const handleLogin = async () => {
 /* 鎖定警告樣式 */
 .lockout-warning {
   text-align: center;
-  padding: var(--space-8);
+  padding: var(--space-5);
   background: var(--color-like-gradient);
   border-radius: var(--radius-md);
   color: white;
@@ -370,8 +387,18 @@ const handleLogin = async () => {
 }
 
 .lockout-icon {
-  font-size: 3rem;
-  margin-bottom: 1rem;
+  margin-bottom: 0.5rem;
+}
+
+.lockout-email {
+  font-size: 0.9rem;
+  word-break: break-all;
+  margin-bottom: 0.5rem;
+}
+
+.lockout-hint {
+  font-size: 0.85rem;
+  margin-top: 0.5rem;
 }
 
 .lockout-message {

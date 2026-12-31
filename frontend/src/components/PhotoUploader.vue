@@ -59,7 +59,10 @@
           <span>❌ 未通過</span>
           <small v-if="photo.rejection_reason">{{ photo.rejection_reason }}</small>
           <div class="rejected-actions">
-            <button class="appeal-btn" @click.stop="openAppealModal(photo)">提出申訴</button>
+            <span v-if="appealStatusByUrl[photo.url]" class="appeal-status">
+              {{ appealStatusByUrl[photo.url] === 'REJECTED' ? '申訴未通過' : '申訴審核中' }}
+            </span>
+            <button v-else class="appeal-btn" @click.stop="openAppealModal(photo)">提出申訴</button>
             <button
               class="rejected-delete-btn"
               aria-label="刪除此照片"
@@ -190,6 +193,38 @@ watch(
   () => profileStore.profilePhotos.map((p) => p.id).join(','),
   () => {
     localPhotos.value = [...profileStore.profilePhotos]
+  },
+  { immediate: true }
+)
+
+// 已申訴過的照片（url → 申訴狀態）。每張照片只能申訴一次，申訴過就不再顯示申訴按鈕
+const appealStatusByUrl = ref({})
+
+const loadPhotoAppeals = async () => {
+  try {
+    const response = await apiClient.get('/moderation/appeals/my', { params: { page_size: 100 } })
+    const statuses = {}
+    for (const appeal of response.data.appeals) {
+      if (appeal.appeal_type === 'PHOTO') {
+        statuses[appeal.rejected_content] = appeal.status
+      }
+    }
+    appealStatusByUrl.value = statuses
+  } catch (err) {
+    // 查不到就維持顯示申訴按鈕，重複申訴後端仍會擋下
+    logger.error('[PhotoUploader] Load appeals failed:', err)
+  }
+}
+
+// 有被駁回的照片時才需要查申訴記錄
+watch(
+  () =>
+    profileStore.profilePhotos
+      .filter((p) => p.moderation_status === 'REJECTED')
+      .map((p) => p.url)
+      .join(','),
+  (rejectedUrls) => {
+    if (rejectedUrls) loadPhotoAppeals()
   },
   { immediate: true }
 )
@@ -411,6 +446,7 @@ const submitAppeal = async () => {
       reason: appealReason.value
     })
 
+    appealStatusByUrl.value = { ...appealStatusByUrl.value, [appealingPhoto.value.url]: 'PENDING' }
     logger.debug('[PhotoUploader] Appeal submitted successfully')
     alert('申訴已提交，請等待審核')
     closeAppealModal()
@@ -421,6 +457,8 @@ const submitAppeal = async () => {
     const msg = typeof detail === 'string' ? detail : '申訴提交失敗'
     error.value = msg
     alert(msg)
+    // 可能是在別的裝置申訴過了：重新查一次，讓卡片顯示正確狀態
+    loadPhotoAppeals()
   } finally {
     appealLoading.value = false
   }
@@ -796,6 +834,14 @@ const submitAppeal = async () => {
 .appeal-btn:hover {
   background: var(--color-like);
   color: white;
+}
+
+/* 已申訴的狀態標示（沿用遮罩內文字標籤的樣式，不可點） */
+.rejected-mask .appeal-status {
+  padding: 6px 8px;
+  font-size: 0.75rem;
+  font-weight: 600;
+  white-space: nowrap;
 }
 
 /* 駁回卡片刪除按鈕 */

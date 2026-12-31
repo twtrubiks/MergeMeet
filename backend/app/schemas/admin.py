@@ -88,6 +88,8 @@ class TrustScoreLogResponse(BaseModel):
     adjustment: int
     new_score: int
     reason: str | None
+    # 原因指向另一位用戶（喜歡、配對、封鎖）時，該用戶的 Email；帳號已刪除則為 None
+    related_user_email: str | None = None
     created_at: datetime
 
 

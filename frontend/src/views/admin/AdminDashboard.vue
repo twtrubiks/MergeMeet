@@ -87,7 +87,7 @@
             <div class="reports-section">
               <div class="section-header">
                 <h2>舉報管理</h2>
-                <n-button @click="loadReports">刷新</n-button>
+                <n-button @click="refreshReports">刷新</n-button>
               </div>
 
               <n-spin :show="loading">
@@ -250,7 +250,7 @@
             <div class="appeals-section">
               <div class="section-header">
                 <h2>內容申訴管理</h2>
-                <n-button @click="loadAppeals">刷新</n-button>
+                <n-button @click="refreshAppeals">刷新</n-button>
               </div>
 
               <n-spin :show="loadingAppeals">
@@ -375,7 +375,7 @@
             <div class="users-management-section">
               <div class="section-header">
                 <h2>用戶列表</h2>
-                <n-button @click="loadUsers">刷新</n-button>
+                <n-button @click="refreshUsers">刷新</n-button>
               </div>
 
               <div class="filter-bar">
@@ -464,7 +464,7 @@
             <div class="pending-photos-section">
               <div class="section-header">
                 <h2>待審核照片</h2>
-                <n-button @click="loadPendingPhotos">刷新</n-button>
+                <n-button @click="refreshPhotos">刷新</n-button>
               </div>
 
               <n-spin :show="loadingPhotos">
@@ -739,6 +739,7 @@ import apiClient from '@/api/client'
 import { getMediaUrl } from '@/config'
 import { useUserStore } from '@/stores/user'
 import { logger } from '@/utils/logger'
+import { formatTrustReason } from '@/utils/trustLog'
 import Icon from '@/components/ui/Icon.vue'
 import ErrorState from '@/components/ui/ErrorState.vue'
 
@@ -1041,7 +1042,8 @@ const TRUST_ACTION_LABELS = {
   content_violation: '內容違規',
   blocked: '被封鎖',
   report_rejected: '舉報駁回補償',
-  daily_recovery: '每日自動恢復'
+  daily_recovery: '每日自動恢復',
+  appeal_approved: '申訴通過'
 }
 
 // Trust score log columns for data table
@@ -1078,7 +1080,7 @@ const trustLogColumns = [
     title: '原因',
     key: 'reason',
     ellipsis: { tooltip: true },
-    render: (row) => row.reason || '-'
+    render: (row) => formatTrustReason(row)
   }
 ]
 
@@ -1742,6 +1744,12 @@ const handleLogout = async () => {
   await userStore.logout()
   router.push('/admin/login')
 }
+
+// 各分頁的「刷新」：清單與上方統計數字一起更新，避免兩邊對不上
+const refreshReports = () => Promise.all([loadReports(), loadStats()])
+const refreshAppeals = () => Promise.all([loadAppeals(), loadModerationStats()])
+const refreshUsers = () => Promise.all([loadUsers(), loadStats()])
+const refreshPhotos = () => Promise.all([loadPendingPhotos(), loadPhotoStats()])
 
 // Watch tab changes to load data
 const handleTabChange = (value) => {
