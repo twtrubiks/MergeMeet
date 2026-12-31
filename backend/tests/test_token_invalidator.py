@@ -27,7 +27,7 @@ def no_redis(monkeypatch):
 
 class TestInvalidateAllTokens:
     async def test_records_current_utc_timestamp_with_ttl(self, mock_redis):
-        """寫入目前時間戳並帶 TTL（7 天，略長於 refresh token 效期），否則 key 永不過期"""
+        """寫入目前時間戳並帶 TTL（Refresh Token 效期 + 1 天），否則 key 永不過期"""
         before = int(datetime.now(UTC).timestamp())
 
         await TokenInvalidator.invalidate_all_tokens("user-1")
@@ -38,7 +38,8 @@ class TestInvalidateAllTokens:
         assert key == "token_invalidated:user-1"
         assert before <= int(value) <= after
         assert call.kwargs == {"ex": INVALIDATION_TTL}
-        assert INVALIDATION_TTL == 7 * 24 * 60 * 60
+        # 失效記錄必須比 Refresh Token（30 天）長壽，否則過期後舊 Token 會復活
+        assert INVALIDATION_TTL == 31 * 24 * 60 * 60
 
     async def test_without_redis_refuses(self, no_redis):
         """沒有 Redis 時無法使舊 Token 失效，必須明確失敗而非假裝成功"""

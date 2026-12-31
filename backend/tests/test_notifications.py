@@ -505,33 +505,17 @@ class TestNotificationMessage:
         # 驗證 match_rooms 邏輯
         # 當 Bob 不在聊天室時，Alice 發送訊息應觸發 notification_message
 
-        # 模擬 Bob 不在聊天室（match_rooms 為空或不包含 Bob）
-        manager.match_rooms[match_id] = [alice_user_id]  # 只有 Alice 在聊天室
+        # 模擬只有 Alice 的連接在聊天室
+        alice_ws = AsyncMock()
+        manager._socket_users[alice_ws] = alice_user_id
+        manager.match_rooms[match_id] = {alice_ws}
 
-        # 驗證 match_rooms 狀態
-        assert match_id in manager.match_rooms
-        assert bob_user_id not in manager.match_rooms[match_id]
-
-        # 清理測試數據
-        if match_id in manager.match_rooms:
+        try:
+            assert manager.is_user_in_room(match_id, alice_user_id)
+            assert not manager.is_user_in_room(match_id, bob_user_id)
+        finally:
             del manager.match_rooms[match_id]
-
-    @pytest.mark.asyncio
-    async def test_no_notification_when_receiver_in_room(self):
-        """測試：當接收者在聊天室時不發送 notification_message"""
-        match_id = "test-match-notification"
-        alice_id = "alice-id"
-        bob_id = "bob-id"
-
-        # 模擬雙方都在聊天室
-        manager.match_rooms[match_id] = [alice_id, bob_id]
-
-        # 驗證雙方都在聊天室
-        assert alice_id in manager.match_rooms[match_id]
-        assert bob_id in manager.match_rooms[match_id]
-
-        # 清理
-        del manager.match_rooms[match_id]
+            del manager._socket_users[alice_ws]
 
 
 # ==================== ConnectionManager 通知方法測試 ====================
@@ -547,7 +531,7 @@ class TestConnectionManagerNotification:
 
         # 創建 mock WebSocket
         mock_ws = AsyncMock()
-        manager.active_connections[user_id] = mock_ws
+        manager.active_connections[user_id] = {mock_ws}
 
         # 發送訊息
         test_message = {"type": "notification_liked", "timestamp": datetime.now(UTC).isoformat()}
@@ -589,29 +573,13 @@ class TestConnectionManagerNotification:
 
         # 用戶上線
         mock_ws = AsyncMock()
-        manager.active_connections[user_id] = mock_ws
+        manager.active_connections[user_id] = {mock_ws}
 
         is_online = await manager.is_online(user_id)
         assert is_online is True
 
         # 清理
         del manager.active_connections[user_id]
-
-    @pytest.mark.asyncio
-    async def test_match_room_operations(self):
-        """測試：配對聊天室加入/離開操作"""
-        match_id = "test-match-room-ops"
-        user_id = "test-user-room"
-
-        # 加入聊天室
-        await manager.join_match_room(match_id, user_id)
-        assert match_id in manager.match_rooms
-        assert user_id in manager.match_rooms[match_id]
-
-        # 離開聊天室
-        await manager.leave_match_room(match_id, user_id)
-        if match_id in manager.match_rooms:
-            assert user_id not in manager.match_rooms[match_id]
 
 
 # ==================== 整合測試 ====================

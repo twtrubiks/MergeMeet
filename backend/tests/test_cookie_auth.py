@@ -350,7 +350,11 @@ async def test_refresh_rotates_token(client: AsyncClient):
     old_refresh_token = register_response.json()["refresh_token"]
 
     # 刷新 Token
-    await client.post("/api/auth/refresh")
+    rotate_response = await client.post("/api/auth/refresh")
+    assert rotate_response.status_code == 200
+
+    # 端點優先讀 Cookie：不清掉的話送出的是輪換後的新 Cookie，測不到舊 Token
+    client.cookies.clear()
 
     # 嘗試使用舊 Refresh Token（應該失敗）
     response = await client.post("/api/auth/refresh", json={"refresh_token": old_refresh_token})

@@ -1,6 +1,8 @@
 """管理後台相關 Schemas"""
 
+import uuid
 from datetime import datetime
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
@@ -44,9 +46,9 @@ class ReportDetailResponse(BaseModel):
 class ReviewReportRequest(BaseModel):
     """處理舉報請求"""
 
-    status: str  # APPROVED, REJECTED, UNDER_REVIEW
+    status: Literal["APPROVED", "REJECTED", "UNDER_REVIEW"]
     admin_notes: str | None = Field(None, max_length=1000, description="管理員備註（最多 1000 字）")
-    action: str | None = None  # BAN_USER, WARNING, NO_ACTION
+    action: Literal["BAN_USER", "WARNING", "NO_ACTION"] | None = None
 
 
 class UserManagementResponse(BaseModel):
@@ -118,12 +120,13 @@ class UnbanUserResponse(BaseModel):
 class BanUserRequest(BaseModel):
     """封禁用戶請求"""
 
-    user_id: str
+    user_id: uuid.UUID
     reason: str = Field(..., min_length=10, max_length=500, description="封禁原因（10-500 字）")
-    duration_days: int | None = None  # None = 永久封禁
+    # None = 永久封禁
+    duration_days: int | None = Field(None, ge=1, le=3650, description="封禁天數（1-3650）")
 
 
 class UnbanUserRequest(BaseModel):
     """解封用戶請求"""
 
-    user_id: str
+    user_id: uuid.UUID

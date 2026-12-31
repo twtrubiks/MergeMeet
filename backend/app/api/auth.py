@@ -5,7 +5,7 @@
 已實現功能:
 - ✅ 登入失敗次數限制：5 次失敗後鎖定 15 分鐘（使用 Redis）
 - ✅ 密碼重置功能：發送郵件 + 重置 Token
-- ✅ 密碼修改功能：POST /change-password（需舊密碼驗證，修改後 Token 失效）
+- ✅ 密碼修改功能：POST /change-password（需舊密碼驗證，修改後所有裝置登出）
 """
 
 import logging
@@ -60,12 +60,12 @@ from app.services.email import EmailService
 from app.services.email_rate_limiter import EmailRateLimiter
 from app.services.login_limiter import LoginLimiter
 from app.services.redis_client import get_redis
+from app.services.session import revoke_all_sessions
 from app.services.token_blacklist import token_blacklist
 from app.services.token_invalidator import TokenInvalidator
 from app.services.trust_score import TrustScoreService
 from app.services.verification_code import verification_codes
 from app.services.verification_limiter import VerificationLimiter
-from app.websocket.manager import manager
 
 router = APIRouter()
 logger = logging.getLogger(__name__)
@@ -99,6 +99,45 @@ def _generate_auth_tokens(
     access_token = create_access_token(data=token_data)
     refresh_token = create_refresh_token(data={"sub": user_id})
     return access_token, refresh_token
+
+
+async def _blacklist_current_tokens(
+    credentials: HTTPAuthorizationCredentials | None,
+    access_token_cookie: str | None,
+    refresh_token_cookie: str | None,
+) -> list[str]:
+    """把當前請求帶來的 Access / Refresh Token 加入黑名單
+
+    Access Token 優先取 Cookie、回退 Bearer（與 get_current_user 一致）；
+    Refresh Token 只存在於 Cookie。
+
+    Returns:
+        已加入黑名單的 Token 種類
+    """
+    blacklisted = []
+    candidates = (
+        (
+            "access_token",
+            access_token_cookie or (credentials.credentials if credentials else None),
+            timedelta(minutes=settings.ACCESS_TOKEN_EXPIRE_MINUTES),
+        ),
+        (
+            "refresh_token",
+            refresh_token_cookie,
+            timedelta(days=settings.REFRESH_TOKEN_EXPIRE_DAYS),
+        ),
+    )
+    for name, token, default_ttl in candidates:
+        if not token:
+            continue
+        payload = decode_token(token)
+        if payload and payload.get("exp"):
+            expires_at = datetime.fromtimestamp(payload["exp"], tz=UTC)
+        else:
+            expires_at = datetime.now(UTC) + default_ttl
+        await token_blacklist.add(token, expires_at)
+        blacklisted.append(name)
+    return blacklisted
 
 
 async def check_email_rate_limit(redis_conn: aioredis.Redis, email: str) -> None:
@@ -304,10 +343,25 @@ async def login(
                 },
             )
 
+    now = datetime.now(UTC)
+
+    # 限時封禁到期：自動解除（封禁時 is_active 已設為 False，沒有其他流程會把它設回來）
+    ban_expired = (
+        user.ban_reason is not None and user.banned_until is not None and user.banned_until <= now
+    )
+    if ban_expired:
+        user.ban_reason = None
+        user.banned_until = None
+        if user.deleted_at is None:
+            user.is_active = True
+        await db.commit()
+        logger.info(f"Expired ban lifted for user: {mask_email(user.email)}")
+
     # 軟刪除帳號：寬限期內登入自動復原，逾期拒絕
+    # 停權與自行刪除共用 is_active=False，以 ban_reason 區分；停權中的帳號不可藉復原解除停權
     account_restored = False
-    if user.deleted_at is not None:
-        if datetime.now(UTC) - user.deleted_at > timedelta(days=GRACE_PERIOD_DAYS):
+    if user.deleted_at is not None and user.ban_reason is None:
+        if now - user.deleted_at > timedelta(days=GRACE_PERIOD_DAYS):
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN, detail="帳號已刪除，無法復原"
             )
@@ -319,13 +373,11 @@ async def login(
 
     # 檢查帳號是否啟用
     if not user.is_active:
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="帳號已被停用")
-
-    # 檢查是否被封禁（修復：使用 datetime 而非 date）
-    if user.banned_until and user.banned_until > datetime.now(UTC):
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN, detail=f"帳號已被封禁至 {user.banned_until}"
-        )
+        if user.banned_until:
+            detail = f"帳號已被封禁至 {user.banned_until:%Y-%m-%d %H:%M} (UTC)"
+        else:
+            detail = "帳號已被停用"
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=detail)
 
     # 登入成功，清除失敗記錄
     await limiter.clear_attempts(payload.email)
@@ -504,6 +556,15 @@ async def refresh_token_endpoint(
             headers={"WWW-Authenticate": "Bearer"},
         )
 
+    # 檢查 Token 是否被全局失效（改密碼、密碼重置、停權、刪除帳號）
+    # 少了這一步，舊的 Refresh Token 在有效期內可以一直換出新的 Access Token
+    if not await TokenInvalidator.is_token_valid(user_id, payload.get("iat", 0)):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Refresh Token 已失效，請重新登入",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+
     # 驗證用戶存在
     result = await db.execute(select(User).where(User.id == user_id))
     user = result.scalar_one_or_none()
@@ -557,32 +618,14 @@ async def logout(
     - 將 Access Token 和 Refresh Token 加入黑名單
     - Token 在過期前都無法再使用
     - 清除所有認證 Cookie
-    - 同時使 WebSocket 連接失效
+    - 被黑名單的 Access Token 無法再用來建立 WebSocket 連接
     """
-    tokens_blacklisted = []
+    # 1. 黑名單化 Access Token 與 Refresh Token
+    tokens_blacklisted = await _blacklist_current_tokens(
+        credentials, access_token_cookie, refresh_token_cookie
+    )
 
-    # 1. 黑名單化 Access Token（優先 Cookie，回退 Bearer）
-    access_token = access_token_cookie or (credentials.credentials if credentials else None)
-    if access_token:
-        payload = decode_token(access_token)
-        if payload and payload.get("exp"):
-            expires_at = datetime.fromtimestamp(payload["exp"], tz=UTC)
-        else:
-            expires_at = datetime.now(UTC) + timedelta(minutes=settings.ACCESS_TOKEN_EXPIRE_MINUTES)
-        await token_blacklist.add(access_token, expires_at)
-        tokens_blacklisted.append("access_token")
-
-    # 2. 黑名單化 Refresh Token（從 Cookie 獲取）
-    if refresh_token_cookie:
-        payload = decode_token(refresh_token_cookie)
-        if payload and payload.get("exp"):
-            expires_at = datetime.fromtimestamp(payload["exp"], tz=UTC)
-        else:
-            expires_at = datetime.now(UTC) + timedelta(days=settings.REFRESH_TOKEN_EXPIRE_DAYS)
-        await token_blacklist.add(refresh_token_cookie, expires_at)
-        tokens_blacklisted.append("refresh_token")
-
-    # 3. 清除所有認證 Cookie
+    # 2. 清除所有認證 Cookie
     clear_auth_cookies(response)
 
     logger.info(f"User {current_user.id} logged out, tokens blacklisted: {tokens_blacklisted}")
@@ -854,8 +897,8 @@ async def reset_password(request: ResetPasswordRequest, db: AsyncSession = Depen
 
     await db.commit()
 
-    # 使該用戶所有現有 Token 失效（強制重新登入）
-    await TokenInvalidator.invalidate_all_tokens(str(user.id))
+    # 使該用戶所有現有 Token 失效並斷開 WebSocket（強制所有裝置重新登入）
+    await revoke_all_sessions(str(user.id))
 
     logger.info(f"Password reset successful for user: {mask_email(user.email)}")
 
@@ -865,8 +908,11 @@ async def reset_password(request: ResetPasswordRequest, db: AsyncSession = Depen
 @router.post("/change-password", response_model=ChangePasswordResponse)
 async def change_password(
     request: ChangePasswordRequest,
-    credentials: HTTPAuthorizationCredentials = Depends(HTTPBearer()),
+    response: Response,
     current_user: User = Depends(get_current_user),
+    credentials: HTTPAuthorizationCredentials | None = Depends(HTTPBearer(auto_error=False)),
+    access_token_cookie: str | None = Cookie(None, alias="access_token"),
+    refresh_token_cookie: str | None = Cookie(None, alias="refresh_token"),
     db: AsyncSession = Depends(get_db),
 ):
     """
@@ -876,8 +922,10 @@ async def change_password(
     - 驗證當前密碼
     - 檢查新密碼不能與舊密碼相同
     - 更新密碼
-    - 使當前 Token 失效（強制重新登入）
+    - 使所有裝置的 Token 失效並斷開 WebSocket（含當前裝置，強制重新登入）
     - 發送密碼變更通知 Email
+
+    支援 HttpOnly Cookie + Bearer Token 雙模式。
     """
     # 1. 驗證當前密碼
     if not verify_password(request.current_password, current_user.password_hash):
@@ -893,16 +941,15 @@ async def change_password(
     current_user.password_hash = get_password_hash(request.new_password)
     await db.commit()
 
-    # 4. 將當前 Token 加入黑名單（使其失效）
-    token = credentials.credentials
-    payload = decode_token(token)
-    if payload and payload.get("exp"):
-        expires_at = datetime.fromtimestamp(payload["exp"], tz=UTC)
-    else:
-        expires_at = datetime.now(UTC) + timedelta(minutes=settings.ACCESS_TOKEN_EXPIRE_MINUTES)
-    await token_blacklist.add(token, expires_at)
+    # 4. 全裝置登出：帳號被盜時，改密碼必須能把對方的登入狀態一併趕走
+    await revoke_all_sessions(str(current_user.id))
 
-    # 5. 發送密碼變更通知 Email
+    # 5. 黑名單化當前 Token 並清除 Cookie
+    #    （全局失效以秒為單位比對 iat，同一秒內簽發的 Token 需靠黑名單補上）
+    await _blacklist_current_tokens(credentials, access_token_cookie, refresh_token_cookie)
+    clear_auth_cookies(response)
+
+    # 6. 發送密碼變更通知 Email
     username = current_user.email.split("@")[0]
     email_sent = await EmailService.send_password_changed_email(
         to_email=current_user.email, username=username
@@ -957,33 +1004,14 @@ async def delete_account(
     current_user.is_active = False
     await db.commit()
 
-    # 4. 使該用戶所有現有 Token 失效（全裝置登出）
-    await TokenInvalidator.invalidate_all_tokens(str(current_user.id))
+    # 4. 使該用戶所有現有 Token 失效並斷開 WebSocket（全裝置登出）
+    await revoke_all_sessions(str(current_user.id))
 
-    # 5. 黑名單化當前 Token 並清除 Cookie（優先 Cookie，回退 Bearer）
-    access_token = access_token_cookie or (credentials.credentials if credentials else None)
-    if access_token:
-        payload = decode_token(access_token)
-        if payload and payload.get("exp"):
-            expires_at = datetime.fromtimestamp(payload["exp"], tz=UTC)
-        else:
-            expires_at = datetime.now(UTC) + timedelta(minutes=settings.ACCESS_TOKEN_EXPIRE_MINUTES)
-        await token_blacklist.add(access_token, expires_at)
-
-    if refresh_token_cookie:
-        payload = decode_token(refresh_token_cookie)
-        if payload and payload.get("exp"):
-            expires_at = datetime.fromtimestamp(payload["exp"], tz=UTC)
-        else:
-            expires_at = datetime.now(UTC) + timedelta(days=settings.REFRESH_TOKEN_EXPIRE_DAYS)
-        await token_blacklist.add(refresh_token_cookie, expires_at)
-
+    # 5. 黑名單化當前 Token 並清除 Cookie
+    await _blacklist_current_tokens(credentials, access_token_cookie, refresh_token_cookie)
     clear_auth_cookies(response)
 
-    # 6. 斷開 WebSocket 連接
-    await manager.disconnect(str(current_user.id))
-
-    # 7. 發送刪除通知 Email（best-effort，失敗不影響刪除流程）
+    # 6. 發送刪除通知 Email（best-effort，失敗不影響刪除流程）
     restore_deadline = deleted_at + timedelta(days=GRACE_PERIOD_DAYS)
     username = current_user.email.split("@")[0]
     email_sent = await EmailService.send_account_deleted_email(

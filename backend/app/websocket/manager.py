@@ -2,7 +2,7 @@
 
 TODO [Redis 擴展] 多實例部署時需整合 Redis
 
-目前使用內存管理連接，僅支援單實例部署。
+目前使用內存管理連接，僅支援單實例部署（同一用戶可有多條連接：多分頁、多裝置）。
 生產環境如需水平擴展，需要整合 Redis Pub/Sub 和在線狀態存儲：
 
 1. Redis Pub/Sub（跨實例訊息廣播）：
@@ -60,14 +60,17 @@ class ConnectionManager:
     HEARTBEAT_TIMEOUT = 90  # 無回應超時時間（秒）
 
     def __init__(self):
-        # 用戶ID -> WebSocket 連接
-        self.active_connections: dict[str, WebSocket] = {}
+        # 用戶ID -> 該用戶所有 WebSocket 連接（多分頁、多裝置各一條）
+        self.active_connections: dict[str, set[WebSocket]] = {}
 
-        # 配對ID -> 用戶ID列表 (用於聊天室管理)
-        self.match_rooms: dict[str, list[str]] = {}
+        # 配對ID -> 已加入聊天室的連接（以連接為單位：同一用戶的 A 分頁在聊天室、B 分頁不在）
+        self.match_rooms: dict[str, set[WebSocket]] = {}
 
-        # 用戶ID -> 最後心跳時間 (用於檢測異常斷線)
-        self.connection_heartbeats: dict[str, datetime] = {}
+        # 連接 -> 最後心跳時間 (用於檢測異常斷線)
+        self.connection_heartbeats: dict[WebSocket, datetime] = {}
+
+        # 連接 -> 用戶ID（反查用）
+        self._socket_users: dict[WebSocket, str] = {}
 
         # 並發安全鎖
         self._connections_lock = asyncio.Lock()
@@ -122,7 +125,7 @@ class ConnectionManager:
             logger.warning(f"WebSocket connection with expired token for user {user_id}")
             return False
 
-        # 檢查 Token 是否已被全局失效（密碼重置、刪除帳號）
+        # 檢查 Token 是否已被全局失效（改密碼、密碼重置、停權、刪除帳號）
         iat = payload.get("iat")
         if iat is not None and not await TokenInvalidator.is_token_valid(user_id, iat):
             if not already_accepted:
@@ -136,105 +139,140 @@ class ConnectionManager:
 
         # 並發安全：使用鎖保護字典操作
         async with self._connections_lock:
-            self.active_connections[user_id] = websocket
+            self.active_connections.setdefault(user_id, set()).add(websocket)
+            self._socket_users[websocket] = user_id
             # 初始化心跳時間（防止異常斷線）
-            self.connection_heartbeats[user_id] = datetime.now(UTC)
+            self.connection_heartbeats[websocket] = datetime.now(UTC)
         logger.info(f"User {user_id} connected via WebSocket")
 
         return True
 
-    async def disconnect(self, user_id: str):
+    async def disconnect(
+        self,
+        user_id: str,
+        websocket: WebSocket | None = None,
+        code: int = 1000,
+        reason: str | None = None,
+    ):
         """斷開連接
 
         Args:
             user_id: 用戶 ID
+            websocket: 要斷開的那一條連接；None 表示斷開該用戶的所有連接
+                （停權、改密碼等需要全裝置登出的情境）
+            code: WebSocket 關閉碼（1008 讓前端辨識為認證失效）
+            reason: 關閉原因
         """
         # 並發安全：使用鎖保護字典操作
         async with self._connections_lock:
-            if user_id in self.active_connections:
-                try:
-                    await self.active_connections[user_id].close()
-                except Exception as e:
-                    logger.error(f"Error closing connection for user {user_id}: {e}")
+            user_sockets = self.active_connections.get(user_id, set())
+            targets = [websocket] if websocket is not None else list(user_sockets)
 
+            for ws in targets:
+                user_sockets.discard(ws)
+                self._socket_users.pop(ws, None)
+                # 清除心跳時間（無論連接是否仍登記都要清除）
+                self.connection_heartbeats.pop(ws, None)
+
+            if user_id in self.active_connections and not user_sockets:
                 del self.active_connections[user_id]
-                logger.info(f"User {user_id} disconnected")
 
-            # 清除心跳時間（無論連接是否存在都要清除）
-            self.connection_heartbeats.pop(user_id, None)
+        if not targets:
+            return
 
-        # 從所有配對房間移除
+        # 只把這些連接移出聊天室，同一用戶的其他連接不受影響
         async with self._rooms_lock:
             for match_id in list(self.match_rooms.keys()):
-                if user_id in self.match_rooms[match_id]:
-                    self.match_rooms[match_id].remove(user_id)
-                    if not self.match_rooms[match_id]:
-                        del self.match_rooms[match_id]
+                room = self.match_rooms[match_id]
+                room.difference_update(targets)
+                if not room:
+                    del self.match_rooms[match_id]
+
+        for ws in targets:
+            try:
+                await ws.close(code=code, reason=reason)
+            except Exception as e:
+                # 對端已先關閉時 close 會失敗，屬正常情況
+                logger.debug(f"Error closing connection for user {user_id}: {e}")
+
+        logger.info(f"User {user_id} disconnected ({len(targets)} connection(s))")
+
+    async def _send_to_socket(self, user_id: str, websocket: WebSocket, message: dict) -> None:
+        """對單一連接發送訊息；失敗時只移除該連接"""
+        try:
+            await websocket.send_json(message)
+        except Exception as e:
+            logger.error(f"Error sending message to {user_id}: {e}")
+            await self.disconnect(user_id, websocket)
 
     async def send_personal_message(self, user_id: str, message: dict):
-        """發送個人訊息
+        """發送個人訊息（送到該用戶的所有連接）
 
         Args:
             user_id: 用戶 ID
             message: 訊息內容 (dict)
         """
-        if user_id in self.active_connections:
-            try:
-                await self.active_connections[user_id].send_json(message)
-            except Exception as e:
-                logger.error(f"Error sending message to {user_id}: {e}")
-                await self.disconnect(user_id)
+        for websocket in list(self.active_connections.get(user_id, ())):
+            await self._send_to_socket(user_id, websocket, message)
 
     async def send_to_match(self, match_id: str, message: dict, exclude_user: str | None = None):
-        """發送訊息給配對中的所有用戶
+        """發送訊息給配對聊天室中的所有連接
 
         Args:
             match_id: 配對 ID
             message: 訊息內容 (dict)
             exclude_user: 要排除的用戶 ID (通常是發送者)
         """
-        logger.debug(
-            f"send_to_match called: match_id={match_id}, "
-            f"rooms={list(self.match_rooms.keys())}, "
-            f"users_in_room={self.match_rooms.get(match_id, [])}"
-        )
-        if match_id in self.match_rooms:
-            for user_id in self.match_rooms[match_id]:
-                if user_id != exclude_user:
-                    logger.debug(f"Sending message to user {user_id} in match {match_id}")
-                    await self.send_personal_message(user_id, message)
-        else:
-            logger.warning(f"Match room {match_id} not found in match_rooms")
+        room = self.match_rooms.get(match_id)
+        if not room:
+            logger.debug(f"Match room {match_id} has no connections")
+            return
 
-    async def join_match_room(self, match_id: str, user_id: str):
+        # 複製一份再迭代：發送失敗會移除連接並修改 room
+        for websocket in list(room):
+            user_id = self._socket_users.get(websocket)
+            if user_id is None or user_id == exclude_user:
+                continue
+            await self._send_to_socket(user_id, websocket, message)
+
+    async def join_match_room(self, match_id: str, user_id: str, websocket: WebSocket):
         """加入配對聊天室
 
         Args:
             match_id: 配對 ID
             user_id: 用戶 ID
+            websocket: 要加入的連接
         """
         # 並發安全：使用鎖保護字典操作
         async with self._rooms_lock:
-            if match_id not in self.match_rooms:
-                self.match_rooms[match_id] = []
-            if user_id not in self.match_rooms[match_id]:
-                self.match_rooms[match_id].append(user_id)
-                logger.info(f"User {user_id} joined match room {match_id}")
+            # 驗證成員資格期間連接可能已斷開，不要把失效連接放進聊天室
+            if self._socket_users.get(websocket) != user_id:
+                return
+            self.match_rooms.setdefault(match_id, set()).add(websocket)
+            logger.info(f"User {user_id} joined match room {match_id}")
 
-    async def leave_match_room(self, match_id: str, user_id: str):
+    async def leave_match_room(self, match_id: str, user_id: str, websocket: WebSocket):
         """離開配對聊天室
 
         Args:
             match_id: 配對 ID
             user_id: 用戶 ID
+            websocket: 要離開的連接
         """
         # 並發安全：使用鎖保護字典操作
         async with self._rooms_lock:
-            if match_id in self.match_rooms and user_id in self.match_rooms[match_id]:
-                self.match_rooms[match_id].remove(user_id)
-                if not self.match_rooms[match_id]:
+            room = self.match_rooms.get(match_id)
+            if room and websocket in room:
+                room.discard(websocket)
+                if not room:
                     del self.match_rooms[match_id]
                 logger.info(f"User {user_id} left match room {match_id}")
+
+    def is_user_in_room(self, match_id: str, user_id: str) -> bool:
+        """用戶是否有任一連接在指定聊天室內"""
+        return any(
+            self._socket_users.get(ws) == user_id for ws in self.match_rooms.get(match_id, ())
+        )
 
     async def is_online(self, user_id: str) -> bool:
         """檢查用戶是否在線
@@ -247,7 +285,7 @@ class ConnectionManager:
         """
         # 並發安全：讀取時也使用鎖
         async with self._connections_lock:
-            return user_id in self.active_connections
+            return bool(self.active_connections.get(user_id))
 
     async def get_online_users(self) -> list[str]:
         """獲取所有在線用戶
@@ -291,20 +329,17 @@ class ConnectionManager:
     async def _send_heartbeat_to_all(self):
         """向所有活躍連接發送心跳 ping"""
         async with self._connections_lock:
-            user_ids = list(self.active_connections.keys())
+            sockets = list(self._socket_users.items())
 
-        if not user_ids:
+        if not sockets:
             return
 
         ping_message = {"type": "ping", "timestamp": datetime.now(UTC).isoformat()}
 
-        for user_id in user_ids:
-            try:
-                await self.send_personal_message(user_id, ping_message)
-            except Exception as e:
-                logger.error(f"Error sending heartbeat to {user_id}: {e}")
+        for websocket, user_id in sockets:
+            await self._send_to_socket(user_id, websocket, ping_message)
 
-        logger.debug(f"Sent heartbeat ping to {len(user_ids)} connections")
+        logger.debug(f"Sent heartbeat ping to {len(sockets)} connections")
 
     async def _periodic_cleanup(self):
         """定期清理超時連接（每分鐘執行一次）"""
@@ -324,32 +359,32 @@ class ConnectionManager:
         檢測並移除異常斷線的 WebSocket 連接，防止資源洩漏
         """
         now = datetime.now(UTC)
-        stale_users = []
+        stale: list[tuple[str | None, WebSocket]] = []
 
         # 找出所有過期的連接（使用鎖保護）
         async with self._connections_lock:
-            for user_id, last_heartbeat in self.connection_heartbeats.items():
+            for websocket, last_heartbeat in self.connection_heartbeats.items():
                 if now - last_heartbeat > timedelta(seconds=self.HEARTBEAT_TIMEOUT):
-                    stale_users.append(user_id)
+                    stale.append((self._socket_users.get(websocket), websocket))
 
-        # 斷開過期連接
-        for user_id in stale_users:
+        # 斷開過期連接（只斷開逾時的那一條，同一用戶的其他連接不受影響）
+        for user_id, websocket in stale:
             logger.warning(
                 f"Cleaning up stale connection for user {user_id} (no heartbeat response)"
             )
-            await self.disconnect(user_id)
+            await self.disconnect(user_id, websocket)
 
-        if stale_users:
-            logger.info(f"Cleaned up {len(stale_users)} stale connections")
+        if stale:
+            logger.info(f"Cleaned up {len(stale)} stale connections")
 
-    async def update_heartbeat(self, user_id: str):
-        """更新心跳時間（由 WebSocket 端點定期調用）
+    async def update_heartbeat(self, websocket: WebSocket):
+        """更新心跳時間（收到客戶端 pong 時調用）
 
         Args:
-            user_id: 用戶 ID
+            websocket: 回應心跳的連接
         """
-        if user_id in self.connection_heartbeats:
-            self.connection_heartbeats[user_id] = datetime.now(UTC)
+        if websocket in self.connection_heartbeats:
+            self.connection_heartbeats[websocket] = datetime.now(UTC)
 
 
 # 全局單例實例

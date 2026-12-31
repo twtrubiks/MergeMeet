@@ -28,6 +28,7 @@ from app.schemas.admin import (
     UnbanUserResponse,
     UserManagementResponse,
 )
+from app.services.session import revoke_all_sessions
 from app.services.trust_score import TrustScoreService
 
 logger = logging.getLogger(__name__)
@@ -54,7 +55,10 @@ async def get_dashboard_stats(
         select(
             func.count(User.id).label("total"),
             func.count(User.id).filter(User.is_active.is_(True)).label("active"),
-            func.count(User.id).filter(User.is_active.is_(False)).label("banned"),
+            # 自行刪除帳號（寬限期中）也是 is_active=False，以 ban_reason 區分出真正被停權的
+            func.count(User.id)
+            .filter(User.is_active.is_(False), User.ban_reason.is_not(None))
+            .label("banned"),
         )
     )
     users_row = users_result.one()
@@ -193,9 +197,13 @@ async def review_report(
     if not report:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="舉報不存在")
 
-    # 記錄原狀態：成立扣分／駁回補償都僅在「首次轉為該狀態」時發放，
-    # 避免重複審核對同一用戶重複加扣分
+    # 已結案（成立／駁回）的舉報不可再改判：扣分、補償、警告次數都已生效，
+    # 來回切換會對同一用戶重複加扣分
     previous_status = report.status
+    if previous_status in ("APPROVED", "REJECTED") and request.status != previous_status:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST, detail="此舉報已結案，無法變更審核結果"
+        )
     newly_approved = request.status == "APPROVED" and previous_status != "APPROVED"
     newly_rejected = request.status == "REJECTED" and previous_status != "REJECTED"
 
@@ -212,10 +220,17 @@ async def review_report(
         reported_user = user_result.scalar_one_or_none()
 
     # 根據處理結果採取行動
+    user_banned = False
     if request.action and reported_user:
         if request.action == "BAN_USER":
+            if reported_user.is_admin:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST, detail="不能封禁管理員"
+                )
             reported_user.is_active = False
             reported_user.ban_reason = f"舉報: {report.reason}"
+            reported_user.banned_until = None  # 永久封禁
+            user_banned = True
         elif request.action == "WARNING":
             reported_user.warning_count += 1
 
@@ -224,6 +239,10 @@ async def review_report(
         reported_user.warning_count += 1
 
     await db.commit()
+
+    # 停權立即生效：既有 Token 與 WebSocket 連接一併失效
+    if user_banned:
+        await revoke_all_sessions(str(reported_user.id))
 
     if newly_approved:
         await TrustScoreService.adjust_score(
@@ -399,6 +418,9 @@ async def ban_user(
 
     await db.commit()
 
+    # 停權立即生效：既有 Token 與 WebSocket 連接一併失效
+    await revoke_all_sessions(str(user.id))
+
     return {
         "success": True,
         "message": "用戶已被封禁",
@@ -423,8 +445,9 @@ async def unban_user(
     if not user:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="用戶不存在")
 
-    # 解封
-    user.is_active = True
+    # 解封（自行刪除帳號的寬限期中則維持停用，由用戶重新登入復原，
+    # 否則清理任務到期時會刪掉一個啟用中的帳號）
+    user.is_active = user.deleted_at is None
     user.ban_reason = None
     user.banned_until = None
 

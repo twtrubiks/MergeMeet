@@ -12,6 +12,7 @@
 import asyncio
 import json
 import logging
+import re
 import uuid
 from datetime import UTC, datetime
 
@@ -31,6 +32,13 @@ from app.websocket.manager import manager
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
+
+# 圖片訊息 JSON 的長度上限（正常內容約 200 字元）
+MAX_IMAGE_CONTENT_LENGTH = 1000
+# 聊天圖片檔名：save_chat_image 產生的 {uuid}.jpg / {uuid}.gif / {uuid}_thumb.jpg
+_CHAT_IMAGE_FILENAME = re.compile(
+    r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(_thumb)?\.(jpg|gif)"
+)
 
 
 def validate_uuid(value: str, field_name: str = "ID") -> uuid.UUID | None:
@@ -72,8 +80,10 @@ def _validate_chat_input(data: dict, sender_id: uuid.UUID) -> tuple[bool, str | 
         parsed_data 包含: match_id (UUID), content (str), message_type (str)
     """
     match_id_str = data.get("match_id")
-    content = data.get("content", "").strip()
-    message_type = data.get("message_type", "TEXT").upper()
+    content = data.get("content")
+    content = content.strip() if isinstance(content, str) else ""
+    message_type = data.get("message_type", "TEXT")
+    message_type = message_type.upper() if isinstance(message_type, str) else "TEXT"
 
     # 驗證訊息類型
     if message_type not in ("TEXT", "IMAGE", "GIF"):
@@ -88,20 +98,43 @@ def _validate_chat_input(data: dict, sender_id: uuid.UUID) -> tuple[bool, str | 
     return True, None, {"match_id": match_id, "content": content, "message_type": message_type}
 
 
-def _validate_image_content(content: str, sender_id: uuid.UUID) -> tuple[bool, str | None]:
+def _is_chat_image_url(url: object, match_id: uuid.UUID) -> bool:
+    """網址是否為本配對透過上傳端點產生的聊天圖片"""
+    prefix = f"/uploads/chat/{match_id}/"
+    return (
+        isinstance(url, str)
+        and url.startswith(prefix)
+        and _CHAT_IMAGE_FILENAME.fullmatch(url[len(prefix) :]) is not None
+    )
+
+
+def _validate_image_content(
+    content: str, sender_id: uuid.UUID, match_id: uuid.UUID
+) -> tuple[bool, str | None]:
     """驗證圖片/GIF 訊息格式
+
+    圖片網址只接受本配對上傳端點產生的路徑：前端會把網址直接放進 <img src>，
+    若接受任意網址，對方一開啟聊天室就會向外部伺服器發出請求（洩漏 IP），
+    也能繞過文字訊息的長度限制與內容審核。
 
     Args:
         content: 訊息內容（應為 JSON 字串）
         sender_id: 發送者 ID
+        match_id: 訊息所屬配對 ID
 
     Returns:
         (is_valid, error_message)
     """
     try:
+        if len(content) > MAX_IMAGE_CONTENT_LENGTH:
+            raise ValueError("Content too long")
         image_data = json.loads(content)
-        if not image_data.get("image_url") or not image_data.get("thumbnail_url"):
-            raise ValueError("Missing required fields")
+        if not isinstance(image_data, dict):
+            raise ValueError("Content is not an object")
+        if not _is_chat_image_url(image_data.get("image_url"), match_id) or not _is_chat_image_url(
+            image_data.get("thumbnail_url"), match_id
+        ):
+            raise ValueError("Image URL is not an uploaded chat image of this match")
         return True, None
     except (json.JSONDecodeError, ValueError) as e:
         logger.warning(f"Invalid image message format from {sender_id}: {e}")
@@ -375,9 +408,7 @@ async def _send_message_notification(
     receiver_id = match.user2_id if match.user1_id == sender_id else match.user1_id
     receiver_id_str = str(receiver_id)
     match_id_str = str(match.id)
-    users_in_room = manager.match_rooms.get(match_id_str, [])
-
-    if receiver_id_str in users_in_room:
+    if manager.is_user_in_room(match_id_str, receiver_id_str):
         return
 
     # 查詢發送者 Profile
@@ -491,69 +522,58 @@ async def _authenticate_websocket(websocket: WebSocket) -> tuple[str | None, uui
     return user_id_str, user_uuid
 
 
-async def _handle_pong(user_id: str, _user_uuid: uuid.UUID) -> None:
-    """處理心跳回應
-
-    Args:
-        user_id: 用戶 ID 字串
-        _user_uuid: 用戶 UUID（未使用，保持介面一致）
-    """
-    await manager.update_heartbeat(user_id)
+async def _handle_pong(
+    websocket: WebSocket, user_id: str, _user_uuid: uuid.UUID, _data: dict
+) -> None:
+    """處理心跳回應"""
+    await manager.update_heartbeat(websocket)
     logger.debug(f"Received pong from user {user_id}")
 
 
-async def _handle_chat_message_wrapper(user_id: str, user_uuid: uuid.UUID, data: dict) -> None:
-    """聊天訊息處理包裝器（統一介面）
-
-    Args:
-        user_id: 用戶 ID 字串（未使用）
-        user_uuid: 用戶 UUID
-        data: 訊息資料
-    """
+async def _handle_chat_message_wrapper(
+    _websocket: WebSocket, _user_id: str, user_uuid: uuid.UUID, data: dict
+) -> None:
+    """聊天訊息處理包裝器（統一介面）"""
     await handle_chat_message(data, user_uuid)
 
 
-async def _handle_typing_wrapper(user_id: str, _user_uuid: uuid.UUID, data: dict) -> None:
+async def _handle_typing_wrapper(
+    _websocket: WebSocket, user_id: str, _user_uuid: uuid.UUID, data: dict
+) -> None:
     """打字指示器處理包裝器"""
     await handle_typing_indicator(data, user_id)
 
 
-async def _handle_read_receipt_wrapper(user_id: str, _user_uuid: uuid.UUID, data: dict) -> None:
+async def _handle_read_receipt_wrapper(
+    _websocket: WebSocket, user_id: str, _user_uuid: uuid.UUID, data: dict
+) -> None:
     """已讀回條處理包裝器"""
     await handle_read_receipt(data, user_id)
 
 
-async def _handle_join_match_wrapper(user_id: str, _user_uuid: uuid.UUID, data: dict) -> None:
+async def _handle_join_match_wrapper(
+    websocket: WebSocket, user_id: str, _user_uuid: uuid.UUID, data: dict
+) -> None:
     """加入配對處理包裝器"""
-    await handle_join_match(data, user_id)
+    await handle_join_match(data, user_id, websocket)
 
 
-async def _handle_leave_match_wrapper(user_id: str, _user_uuid: uuid.UUID, data: dict) -> None:
+async def _handle_leave_match_wrapper(
+    websocket: WebSocket, user_id: str, _user_uuid: uuid.UUID, data: dict
+) -> None:
     """離開配對處理包裝器"""
-    await handle_leave_match(data, user_id)
-
-
-async def _handle_pong_wrapper(user_id: str, user_uuid: uuid.UUID, _data: dict) -> None:
-    """心跳回應處理包裝器"""
-    await _handle_pong(user_id, user_uuid)
+    await handle_leave_match(data, user_id, websocket)
 
 
 # 消息類型處理器映射（字典分發模式）
-# 注意：這些包裝器在檔案稍後定義，但 Python 在運行時會正確解析
-MESSAGE_HANDLERS: dict[str, callable] = {}
-
-
-def _init_message_handlers() -> None:
-    """初始化消息處理器映射（延遲初始化以避免循環引用）"""
-    global MESSAGE_HANDLERS
-    MESSAGE_HANDLERS = {
-        "chat_message": _handle_chat_message_wrapper,
-        "typing": _handle_typing_wrapper,
-        "read_receipt": _handle_read_receipt_wrapper,
-        "join_match": _handle_join_match_wrapper,
-        "leave_match": _handle_leave_match_wrapper,
-        "pong": _handle_pong_wrapper,
-    }
+MESSAGE_HANDLERS: dict[str, callable] = {
+    "chat_message": _handle_chat_message_wrapper,
+    "typing": _handle_typing_wrapper,
+    "read_receipt": _handle_read_receipt_wrapper,
+    "join_match": _handle_join_match_wrapper,
+    "leave_match": _handle_leave_match_wrapper,
+    "pong": _handle_pong,
+}
 
 
 async def _process_messages(websocket: WebSocket, user_id: str, user_uuid: uuid.UUID) -> None:
@@ -566,20 +586,22 @@ async def _process_messages(websocket: WebSocket, user_id: str, user_uuid: uuid.
         user_id: 用戶 ID 字串
         user_uuid: 用戶 UUID
     """
-    # 確保處理器已初始化
-    if not MESSAGE_HANDLERS:
-        _init_message_handlers()
-
     while True:
         data = await websocket.receive_text()
-        message_data = json.loads(data)
-        message_type = message_data.get("type")
+        # 格式錯誤的訊息只回報錯誤，不中斷整條連接
+        try:
+            message_data = json.loads(data)
+        except json.JSONDecodeError:
+            message_data = None
+        if not isinstance(message_data, dict):
+            await websocket.send_json({"type": "error", "message": "無效的訊息格式"})
+            continue
 
-        handler = MESSAGE_HANDLERS.get(message_type)
+        handler = MESSAGE_HANDLERS.get(message_data.get("type"))
         if handler:
-            await handler(user_id, user_uuid, message_data)
+            await handler(websocket, user_id, user_uuid, message_data)
         else:
-            logger.warning(f"Unknown message type: {message_type}")
+            logger.warning(f"Unknown message type: {message_data.get('type')}")
 
 
 @router.websocket("/ws")
@@ -616,11 +638,14 @@ async def websocket_endpoint(websocket: WebSocket):
         await _process_messages(websocket, user_id, user_uuid)
 
     except WebSocketDisconnect:
-        await manager.disconnect(user_id)
+        # 只移除這一條連接：同一用戶的其他分頁／裝置不受影響
+        if user_id:
+            await manager.disconnect(user_id, websocket)
         logger.info(f"User {user_id} disconnected normally")
     except Exception as e:
         logger.error(f"WebSocket error for user {user_id}: {e}", exc_info=True)
-        await manager.disconnect(user_id)
+        if user_id:
+            await manager.disconnect(user_id, websocket)
 
 
 async def handle_chat_message(data: dict, sender_id: uuid.UUID):
@@ -646,7 +671,9 @@ async def handle_chat_message(data: dict, sender_id: uuid.UUID):
 
             # 3. 內容驗證（根據類型）
             if parsed["message_type"] in ("IMAGE", "GIF"):
-                is_valid, error = _validate_image_content(parsed["content"], sender_id)
+                is_valid, error = _validate_image_content(
+                    parsed["content"], sender_id, parsed["match_id"]
+                )
                 if not is_valid:
                     await _send_error(sender_id, error)
                     return
@@ -697,7 +724,7 @@ async def handle_typing_indicator(data: dict, user_id: str):
 
     # 成員檢查：發送者必須已在房間內（join_match 已做過 DB 成員驗證）
     # 打字事件頻率高，用 in-memory 房間成員檢查取代逐事件 DB 查詢
-    if user_id not in manager.match_rooms.get(str(match_id), []):
+    if not manager.is_user_in_room(str(match_id), user_id):
         logger.warning(f"User {user_id} not in match room {match_id}, typing ignored")
         return
 
@@ -737,6 +764,13 @@ async def handle_read_receipt(data: dict, user_id: str):
             if str(message.sender_id) == user_id:
                 return
 
+            # 接收者必須是該訊息所屬配對的成員，否則任何登入者都能把別人的訊息標成已讀
+            match_result = await db.execute(select(Match).where(Match.id == message.match_id))
+            match = match_result.scalar_one_or_none()
+            if not match or user_id not in (str(match.user1_id), str(match.user2_id)):
+                logger.warning(f"User {user_id} is not a member of message {message_id}'s match")
+                return
+
             # 標記為已讀（如果尚未標記）
             if not message.is_read:
                 read_time = datetime.now(UTC)
@@ -762,12 +796,13 @@ async def handle_read_receipt(data: dict, user_id: str):
             logger.error(f"Error handling read receipt: {e}", exc_info=True)
 
 
-async def handle_join_match(data: dict, user_id: str):
+async def handle_join_match(data: dict, user_id: str, websocket: WebSocket):
     """處理加入配對聊天室
 
     Args:
         data: 包含 match_id 的資料
         user_id: 要加入的用戶 ID
+        websocket: 要加入聊天室的連接
     """
     match_id_str = data.get("match_id")
 
@@ -784,20 +819,19 @@ async def handle_join_match(data: dict, user_id: str):
         await _send_error(user_uuid, error)
         return
 
-    await manager.join_match_room(str(match_id), user_id)
+    await manager.join_match_room(str(match_id), user_id, websocket)
 
-    # 通知用戶已加入聊天室
-    await manager.send_personal_message(
-        user_id, {"type": "joined_match", "match_id": str(match_id)}
-    )
+    # 通知這條連接已加入聊天室
+    await websocket.send_json({"type": "joined_match", "match_id": str(match_id)})
 
 
-async def handle_leave_match(data: dict, user_id: str):
+async def handle_leave_match(data: dict, user_id: str, websocket: WebSocket):
     """處理離開配對聊天室
 
     Args:
         data: 包含 match_id 的資料
         user_id: 要離開的用戶 ID
+        websocket: 要離開聊天室的連接
     """
     match_id_str = data.get("match_id")
 
@@ -806,6 +840,6 @@ async def handle_leave_match(data: dict, user_id: str):
     if not match_id:
         return
 
-    await manager.leave_match_room(str(match_id), user_id)
+    await manager.leave_match_room(str(match_id), user_id, websocket)
 
     logger.info(f"User {user_id} left match {match_id}")

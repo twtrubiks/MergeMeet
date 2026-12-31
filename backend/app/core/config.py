@@ -70,7 +70,8 @@ class Settings(BaseSettings):
     PASSWORD_RESET_TOKEN_EXPIRE_MINUTES: int = 30
 
     # Cookie 安全配置（HttpOnly Cookie 防止 XSS 攻擊）
-    COOKIE_SECURE: bool = False
+    # Secure 旗標（僅 HTTPS 傳送）。未設定時依環境決定：production 為 True，其餘為 False
+    COOKIE_SECURE: bool | None = None
     COOKIE_SAMESITE: str = "lax"  # 開發: lax, 生產: strict
     COOKIE_DOMAIN: str = ""  # 空字串表示當前域名
     COOKIE_PATH: str = "/"
@@ -80,6 +81,15 @@ class Settings(BaseSettings):
 
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
+        is_production = self.ENVIRONMENT == "production"
+        # Cookie Secure 旗標：正式環境預設開啟，且不允許關閉
+        # （認證 Cookie 若可經 HTTP 明文傳送，同網段即可竊取登入狀態）
+        if self.COOKIE_SECURE is None:
+            self.COOKIE_SECURE = is_production
+        elif is_production and not self.COOKIE_SECURE:
+            raise ValueError(
+                "COOKIE_SECURE must be true in production: auth cookies must only be sent over HTTPS"
+            )
         # 驗證 SECRET_KEY（生產環境強制要求）
         if self.ENVIRONMENT == "production":
             if self.SECRET_KEY.startswith("dev-secret-key"):

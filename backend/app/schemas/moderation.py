@@ -78,7 +78,7 @@ class ContentAppealCreate(BaseModel):
 class ContentAppealReview(BaseModel):
     """審核申訴請求（管理員）"""
 
-    status: str = Field(..., description="審核結果: APPROVED, REJECTED")
+    status: Literal["APPROVED", "REJECTED"] = Field(..., description="審核結果: APPROVED, REJECTED")
     admin_response: str = Field(..., min_length=10, max_length=500, description="管理員回覆")
 
 

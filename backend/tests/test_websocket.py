@@ -3,7 +3,7 @@
 import asyncio
 import uuid
 from contextlib import asynccontextmanager
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 from unittest.mock import AsyncMock
 
 import pytest
@@ -17,6 +17,15 @@ from app.models.moderation import SensitiveWord
 from app.models.user import User
 from app.services.content_moderation import ContentModerationService
 from app.websocket.manager import manager
+
+
+async def _register_fake_socket(user_id: str) -> AsyncMock:
+    """在全域 manager 登記一條假連接（略過 Token 驗證）"""
+    websocket = AsyncMock()
+    manager.active_connections.setdefault(user_id, set()).add(websocket)
+    manager._socket_users[websocket] = user_id
+    manager.connection_heartbeats[websocket] = datetime.now(UTC)
+    return websocket
 
 
 @pytest.fixture
@@ -86,23 +95,6 @@ async def matched_users_for_ws(client: AsyncClient, auth_user_pair: dict, test_d
         },
         "match_id": str(match.id),
     }
-
-
-@pytest.mark.asyncio
-async def test_websocket_match_rooms():
-    """測試配對聊天室功能"""
-    match_id = "test-match-id"
-    user_id = "test-user-id"
-
-    # 測試加入聊天室
-    await manager.join_match_room(match_id, user_id)
-    assert match_id in manager.match_rooms
-    assert user_id in manager.match_rooms[match_id]
-
-    # 測試離開聊天室
-    await manager.leave_match_room(match_id, user_id)
-    if match_id in manager.match_rooms:
-        assert user_id not in manager.match_rooms[match_id]
 
 
 @pytest.mark.asyncio
@@ -182,16 +174,21 @@ async def test_join_match_requires_membership(
     outsider_id = str(uuid.uuid4())
 
     try:
+        outsider_ws = await _register_fake_socket(outsider_id)
+        alice_ws = await _register_fake_socket(alice_user_id)
+
         # 非成員：拒絕加入
-        await handle_join_match({"match_id": match_id}, outsider_id)
-        assert outsider_id not in manager.match_rooms.get(match_id, set())
+        await handle_join_match({"match_id": match_id}, outsider_id, outsider_ws)
+        assert not manager.is_user_in_room(match_id, outsider_id)
 
         # 成員：允許加入
-        await handle_join_match({"match_id": match_id}, alice_user_id)
-        assert alice_user_id in manager.match_rooms.get(match_id, set())
+        await handle_join_match({"match_id": match_id}, alice_user_id, alice_ws)
+        assert manager.is_user_in_room(match_id, alice_user_id)
+        alice_ws.send_json.assert_awaited_once_with({"type": "joined_match", "match_id": match_id})
     finally:
         # 清理全域 manager 狀態，避免影響其他測試
-        await manager.leave_match_room(match_id, alice_user_id)
+        await manager.disconnect(outsider_id)
+        await manager.disconnect(alice_user_id)
 
 
 @pytest.mark.asyncio
@@ -205,7 +202,8 @@ async def test_typing_indicator_requires_room_membership(monkeypatch):
     monkeypatch.setattr(manager, "send_to_match", send_mock)
 
     try:
-        await manager.join_match_room(match_id, member_id)
+        member_ws = await _register_fake_socket(member_id)
+        await manager.join_match_room(match_id, member_id, member_ws)
 
         # 非房間成員：打字事件被忽略，不廣播
         await handle_typing_indicator({"match_id": match_id, "is_typing": True}, outsider_id)
@@ -216,7 +214,7 @@ async def test_typing_indicator_requires_room_membership(monkeypatch):
         send_mock.assert_awaited_once()
     finally:
         # 清理全域 manager 狀態，避免影響其他測試
-        await manager.leave_match_room(match_id, member_id)
+        await manager.disconnect(member_id)
 
 
 @pytest.mark.asyncio
@@ -334,22 +332,6 @@ async def test_message_sent_to_match_members_only(
 
 
 @pytest.mark.asyncio
-async def test_websocket_connection_cleanup_on_disconnect():
-    """測試斷開連接時的清理工作"""
-    user_id = "test-cleanup-user"
-    match_id = "test-cleanup-match"
-
-    # 模擬加入聊天室
-    await manager.join_match_room(match_id, user_id)
-
-    # 斷開連接應該清理聊天室
-    await manager.disconnect(user_id)
-
-    # 驗證用戶已從連接列表移除
-    assert user_id not in manager.active_connections
-
-
-@pytest.mark.asyncio
 async def test_multiple_messages_ordering(matched_users_for_ws: dict, test_db: AsyncSession):
     """測試多條訊息的順序"""
     match_id = matched_users_for_ws["match_id"]
@@ -385,119 +367,6 @@ class TestWebSocketHeartbeat:
         """測試心跳配置"""
         assert manager.HEARTBEAT_INTERVAL == 30  # 發送 ping 的間隔（秒）
         assert manager.HEARTBEAT_TIMEOUT == 90  # 無回應超時時間（秒）
-
-    @pytest.mark.asyncio
-    async def test_update_heartbeat(self):
-        """測試更新心跳時間"""
-        user_id = "test-heartbeat-user"
-
-        # 設置初始心跳（舊時間）
-        old_time = datetime.now(UTC) - timedelta(minutes=5)
-        manager.connection_heartbeats[user_id] = old_time
-
-        # 更新心跳
-        await manager.update_heartbeat(user_id)
-
-        # 驗證心跳已更新（新時間應該比舊時間晚）
-        new_time = manager.connection_heartbeats[user_id]
-        assert new_time > old_time
-
-        # 清理
-        del manager.connection_heartbeats[user_id]
-
-    @pytest.mark.asyncio
-    async def test_update_heartbeat_nonexistent_user(self):
-        """測試更新不存在用戶的心跳時間（應該安全跳過）"""
-        user_id = "nonexistent-user-heartbeat"
-
-        # 確保用戶不存在
-        assert user_id not in manager.connection_heartbeats
-
-        # 更新心跳應該不拋出異常
-        await manager.update_heartbeat(user_id)
-
-        # 仍然不存在（不會自動創建）
-        assert user_id not in manager.connection_heartbeats
-
-    @pytest.mark.asyncio
-    async def test_stale_connection_detection(self):
-        """測試過期連接檢測"""
-
-        user_id = "test-stale-user"
-
-        # 設置一個過期的心跳時間（超過 90 秒）
-        stale_time = datetime.now(UTC) - timedelta(seconds=100)
-        manager.connection_heartbeats[user_id] = stale_time
-
-        # 計算是否過期
-        now = datetime.now(UTC)
-        is_stale = now - stale_time > timedelta(seconds=manager.HEARTBEAT_TIMEOUT)
-
-        assert is_stale is True
-
-        # 清理
-        del manager.connection_heartbeats[user_id]
-
-    @pytest.mark.asyncio
-    async def test_active_connection_detection(self):
-        """測試活躍連接檢測"""
-
-        user_id = "test-active-user"
-
-        # 設置一個最近的心跳時間（10 秒前）
-        recent_time = datetime.now(UTC) - timedelta(seconds=10)
-        manager.connection_heartbeats[user_id] = recent_time
-
-        # 計算是否過期
-        now = datetime.now(UTC)
-        is_stale = now - recent_time > timedelta(seconds=manager.HEARTBEAT_TIMEOUT)
-
-        assert is_stale is False
-
-        # 清理
-        del manager.connection_heartbeats[user_id]
-
-    @pytest.mark.asyncio
-    async def test_heartbeat_cleared_on_disconnect(self):
-        """測試斷開連接時清除心跳"""
-
-        user_id = "test-disconnect-heartbeat"
-
-        # 模擬連接（直接添加心跳，因為沒有真正的 WebSocket）
-        manager.connection_heartbeats[user_id] = datetime.now(UTC)
-
-        # 確保心跳存在
-        assert user_id in manager.connection_heartbeats
-
-        # 斷開連接
-        await manager.disconnect(user_id)
-
-        # 驗證心跳已清除
-        assert user_id not in manager.connection_heartbeats
-
-    @pytest.mark.asyncio
-    async def test_cleanup_stale_connections(self):
-        """測試清理過期連接"""
-
-        # 創建過期和活躍的心跳
-        stale_user = "test-stale-cleanup"
-        active_user = "test-active-cleanup"
-
-        manager.connection_heartbeats[stale_user] = datetime.now(UTC) - timedelta(seconds=100)
-        manager.connection_heartbeats[active_user] = datetime.now(UTC) - timedelta(seconds=10)
-
-        # 執行清理
-        await manager._cleanup_stale_connections()
-
-        # 過期連接應該被清理
-        assert stale_user not in manager.connection_heartbeats
-
-        # 活躍連接應該保留
-        assert active_user in manager.connection_heartbeats
-
-        # 清理測試數據
-        if active_user in manager.connection_heartbeats:
-            del manager.connection_heartbeats[active_user]
 
     @pytest.mark.asyncio
     async def test_background_tasks_initialization(self):

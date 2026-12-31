@@ -3,7 +3,7 @@
 用於密碼重置等場景，使該用戶所有現有 Token 失效。
 
 Redis Key 設計：
-- token_invalidated:{user_id} - 失效時間戳 (Unix timestamp, TTL: 7天)
+- token_invalidated:{user_id} - 失效時間戳 (Unix timestamp, TTL: Refresh Token 有效期 + 1 天)
 
 原理：
 - 密碼重置時，記錄當前時間戳
@@ -16,10 +16,13 @@ from datetime import UTC, datetime
 
 import redis.asyncio as aioredis
 
+from app.core.config import settings
+
 logger = logging.getLogger(__name__)
 
-# TTL 設為 7 天（略長於 refresh token 有效期）
-INVALIDATION_TTL = 7 * 24 * 60 * 60  # 7 days in seconds
+# 失效記錄必須活得比最長壽的 Token（Refresh Token）久，
+# 否則記錄過期後，失效前簽發、尚未到期的 Refresh Token 會重新變成有效
+INVALIDATION_TTL = (settings.REFRESH_TOKEN_EXPIRE_DAYS + 1) * 24 * 60 * 60
 
 
 class TokenInvalidator:
