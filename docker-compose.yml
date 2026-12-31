@@ -1,3 +1,21 @@
+# 使用方式
+#   docker compose up -d                       只啟動基礎設施（postgres / redis / mailpit），前後端跑本機（日常開發）
+#   docker compose --profile demo up --build   整套跑在容器裡的體驗版：http://localhost:8080
+#
+# 體驗版會自動執行資料庫 migration 並建立示範資料（backend/scripts/seed_demo.py）。
+# ⚠️ 示範帳號的密碼是公開的，體驗版僅供本機使用，不要對外開放。
+
+# 體驗版後端共用的環境變數（migrate / seed / backend）
+x-backend-env: &backend-env
+  ENVIRONMENT: development
+  DATABASE_URL: postgresql+asyncpg://mergemeet:${POSTGRES_PASSWORD:-mergemeet123}@postgres:5432/mergemeet
+  REDIS_URL: redis://:${REDIS_PASSWORD:-mergemeet_redis123}@redis:6379/0
+  SMTP_HOST: mailpit
+  SMTP_PORT: "1025"
+  FRONTEND_URL: http://localhost:${DEMO_PORT:-8080}
+  BACKEND_CORS_ORIGINS: '["http://localhost:${DEMO_PORT:-8080}"]'
+  UPLOAD_DIR: /data/uploads
+
 services:
   # PostgreSQL 資料庫
   postgres:
@@ -66,6 +84,64 @@ services:
       timeout: 5s
       retries: 3
 
+  # ==================== 體驗版（--profile demo）====================
+
+  # 資料庫 migration：跑完就結束
+  migrate:
+    build: ./backend
+    image: mergemeet-backend
+    profiles: ["demo"]
+    command: ["alembic", "upgrade", "head"]
+    environment: *backend-env
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  # 示範資料：跑完就結束，可重複執行（已存在的帳號不會更動）
+  seed:
+    image: mergemeet-backend
+    profiles: ["demo"]
+    command: ["python", "scripts/seed_demo.py"]
+    environment: *backend-env
+    volumes:
+      - uploads_data:/data
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+
+  # 後端 API。只能有一個實例：WebSocket 連線表存在行程記憶體內，不要用 --scale
+  backend:
+    image: mergemeet-backend
+    container_name: mergemeet_backend
+    profiles: ["demo"]
+    environment: *backend-env
+    volumes:
+      - uploads_data:/data   # 上傳的照片與隔離區，容器重建後仍保留
+    depends_on:
+      seed:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+      mailpit:
+        condition: service_started
+    restart: unless-stopped
+
+  # 前端：nginx 提供靜態檔，並把 /api、/ws、/uploads 轉給後端
+  frontend:
+    build: ./frontend
+    image: mergemeet-frontend
+    container_name: mergemeet_frontend
+    profiles: ["demo"]
+    ports:
+      - "127.0.0.1:${DEMO_PORT:-8080}:80"   # 只綁本機，避免區網內其他人連進來
+    depends_on:
+      backend:
+        condition: service_healthy
+    restart: unless-stopped
+
 volumes:
   postgres_data:
   redis_data:
+  uploads_data:
