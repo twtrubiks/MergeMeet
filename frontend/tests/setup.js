@@ -8,7 +8,7 @@ const localStorageMock = {
   clear: vi.fn()
 }
 
-global.localStorage = localStorageMock
+vi.stubGlobal('localStorage', localStorageMock)
 
 // Mock WebSocket
 class MockWebSocket {

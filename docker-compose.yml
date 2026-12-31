@@ -1,7 +1,7 @@
 services:
   # PostgreSQL 資料庫
   postgres:
-    image: postgis/postgis:17-3.5
+    image: postgis/postgis:17-3.7
     container_name: mergemeet_postgres
     environment:
       POSTGRES_USER: mergemeet
