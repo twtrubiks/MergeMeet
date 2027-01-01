@@ -93,11 +93,11 @@
           <n-data-table
             class="table-card"
             :columns="wordColumns"
+            remote
             :data="sensitiveWords"
             :pagination="wordPagination"
             :bordered="false"
             :scroll-x="960"
-            @update:page="handleWordPageChange"
           />
         </n-spin>
       </n-tab-pane>
@@ -216,11 +216,11 @@
           <n-data-table
             class="table-card"
             :columns="userColumns"
+            remote
             :data="users"
             :pagination="userPagination"
             :bordered="false"
             :scroll-x="1084"
-            @update:page="handleUserPageChange"
           />
         </n-spin>
       </n-tab-pane>
@@ -1052,6 +1052,9 @@ const loadModerationStats = async () => {
   }
 }
 
+// 最後一頁的頁碼。封禁、刪除或審核後目前這頁可能變空，各列表用它退回還有資料的頁
+const lastPageOf = (total, pageSize) => Math.max(1, Math.ceil(total / pageSize))
+
 // 載入敏感詞列表
 const loadSensitiveWords = async (resetPage = false) => {
   if (resetPage) {
@@ -1072,8 +1075,14 @@ const loadSensitiveWords = async (resetPage = false) => {
     }
 
     const response = await apiClient.get('/moderation/sensitive-words', { params })
-    sensitiveWords.value = response.data.words
-    wordPagination.value.itemCount = response.data.total
+    const { words, total } = response.data
+    const lastPage = lastPageOf(total, params.page_size)
+    if (params.page > lastPage) {
+      wordPagination.value.page = lastPage
+      return await loadSensitiveWords()
+    }
+    sensitiveWords.value = words
+    wordPagination.value.itemCount = total
   } catch (error) {
     logger.error('載入敏感詞失敗:', error)
     message.error('載入敏感詞失敗')
@@ -1145,12 +1154,6 @@ const handleDeleteWord = (wordId) => {
       }
     }
   })
-}
-
-// 分頁改變
-const handleWordPageChange = (page) => {
-  wordPagination.value.page = page
-  loadSensitiveWords()
 }
 
 // 載入申訴列表
@@ -1242,9 +1245,13 @@ const loadUsers = async (resetPage = false) => {
     }
 
     const response = await apiClient.get('/admin/users', { params })
-    users.value = response.data
-    // 假設後端返回的是完整列表，這裡簡單處理分頁
-    userPagination.value.itemCount = response.data.length
+    const lastPage = lastPageOf(response.data.total, params.page_size)
+    if (params.page > lastPage) {
+      userPagination.value.page = lastPage
+      return await loadUsers()
+    }
+    users.value = response.data.users
+    userPagination.value.itemCount = response.data.total
   } catch (error) {
     logger.error('載入用戶列表失敗:', error)
     message.error('載入用戶列表失敗')
@@ -1325,12 +1332,6 @@ const handleUnbanUser = (user) => {
   })
 }
 
-// 用戶分頁改變
-const handleUserPageChange = (page) => {
-  userPagination.value.page = page
-  loadUsers()
-}
-
 // ==================== Photo Moderation Functions ====================
 
 // 載入照片審核統計
@@ -1355,6 +1356,11 @@ const loadPendingPhotos = async () => {
         status: 'PENDING'
       }
     })
+    const lastPage = lastPageOf(response.data.total, photoPageSize.value)
+    if (photoPage.value > lastPage) {
+      photoPage.value = lastPage
+      return await loadPendingPhotos()
+    }
     pendingPhotos.value = response.data.photos
     photoTotal.value = response.data.total
   } catch (error) {

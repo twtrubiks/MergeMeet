@@ -80,6 +80,13 @@ class UserManagementResponse(BaseModel):
         return v if v is not None else 0
 
 
+class UserListResponse(BaseModel):
+    """用戶列表響應"""
+
+    users: list[UserManagementResponse]
+    total: int  # 符合搜尋與篩選條件的總筆數（供分頁使用）
+
+
 class TrustScoreLogResponse(BaseModel):
     """信任分數變更日誌"""
 

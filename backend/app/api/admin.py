@@ -26,6 +26,7 @@ from app.schemas.admin import (
     TrustScoreLogResponse,
     UnbanUserRequest,
     UnbanUserResponse,
+    UserListResponse,
     UserManagementResponse,
 )
 from app.services.session import revoke_all_sessions
@@ -287,7 +288,7 @@ def escape_like_pattern(pattern: str) -> str:
     return pattern
 
 
-@router.get("/users", response_model=list[UserManagementResponse])
+@router.get("/users", response_model=UserListResponse)
 async def get_all_users(
     search: str = Query(None, description="搜尋 email", max_length=100),
     is_active: bool = Query(None, description="篩選啟用狀態"),
@@ -302,7 +303,7 @@ async def get_all_users(
     支援：
     - Email 搜尋（安全過濾）
     - 狀態篩選
-    - 分頁
+    - 分頁（total 為符合條件的總筆數）
     """
     query = select(User)
 
@@ -320,8 +321,12 @@ async def get_all_users(
     if is_active is not None:
         query = query.where(User.is_active == is_active)
 
-    # 排序
-    query = query.order_by(User.created_at.desc())
+    # 計算總數
+    total_result = await db.execute(select(func.count()).select_from(query.subquery()))
+    total = total_result.scalar()
+
+    # 排序（同一批建立的用戶 created_at 相同，加上 id 才不會在換頁時重複或漏掉）
+    query = query.order_by(User.created_at.desc(), User.id)
 
     # 分頁
     offset = (page - 1) * page_size
@@ -330,21 +335,24 @@ async def get_all_users(
     result = await db.execute(query)
     users = result.scalars().all()
 
-    return [
-        UserManagementResponse(
-            id=str(user.id),
-            email=user.email,
-            is_active=user.is_active,
-            is_admin=user.is_admin,
-            trust_score=user.trust_score,  # Pydantic validator 處理 NULL
-            warning_count=user.warning_count,  # Pydantic validator 處理 NULL
-            ban_reason=user.ban_reason,
-            banned_until=user.banned_until,
-            created_at=user.created_at,
-            email_verified=user.email_verified,
-        )
-        for user in users
-    ]
+    return UserListResponse(
+        users=[
+            UserManagementResponse(
+                id=str(user.id),
+                email=user.email,
+                is_active=user.is_active,
+                is_admin=user.is_admin,
+                trust_score=user.trust_score,  # Pydantic validator 處理 NULL
+                warning_count=user.warning_count,  # Pydantic validator 處理 NULL
+                ban_reason=user.ban_reason,
+                banned_until=user.banned_until,
+                created_at=user.created_at,
+                email_verified=user.email_verified,
+            )
+            for user in users
+        ],
+        total=total,
+    )
 
 
 # 信任分日誌中指向另一位用戶的原因格式（見 TrustScoreService.award_from_peer、safety.block_user）

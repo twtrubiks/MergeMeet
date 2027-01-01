@@ -84,7 +84,7 @@
 | 統計數據 | `GET /api/admin/stats` | AdminDashboard | ✅ |
 | 舉報處理 | `GET/POST /api/admin/reports` | AdminDashboard | ✅ |
 | 照片審核 | `GET/POST /api/admin/photos/*`（pending/stats/{id}/review，駁回入隔離區；隔離照片預覽 `GET /api/admin/photos/quarantine/{user_id}/{filename}`） | AdminDashboard | ✅ |
-| 用戶管理 | `GET /api/admin/users` | AdminDashboard | ✅ |
+| 用戶管理 | `GET /api/admin/users`（分頁，回傳 `users` + `total`） | AdminDashboard | ✅ |
 | 封禁/解封 | `POST /api/admin/users/ban\|unban` | AdminDashboard | ✅ |
 | 信任分數歷史 | `GET /api/admin/users/{user_id}/trust-logs` | AdminDashboard「信任分數歷史」Modal | ✅ |
 

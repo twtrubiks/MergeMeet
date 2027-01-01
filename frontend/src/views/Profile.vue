@@ -114,37 +114,13 @@
             <!-- 城市選擇下拉選單 -->
             <select id="location_name" v-model="formData.location_name" class="control">
               <option value="">或手動選擇城市</option>
-              <optgroup label="北部">
-                <option value="台北市">台北市</option>
-                <option value="新北市">新北市</option>
-                <option value="基隆市">基隆市</option>
-                <option value="桃園市">桃園市</option>
-                <option value="新竹市">新竹市</option>
-                <option value="新竹縣">新竹縣</option>
-              </optgroup>
-              <optgroup label="中部">
-                <option value="苗栗縣">苗栗縣</option>
-                <option value="台中市">台中市</option>
-                <option value="彰化縣">彰化縣</option>
-                <option value="南投縣">南投縣</option>
-                <option value="雲林縣">雲林縣</option>
-              </optgroup>
-              <optgroup label="南部">
-                <option value="嘉義市">嘉義市</option>
-                <option value="嘉義縣">嘉義縣</option>
-                <option value="台南市">台南市</option>
-                <option value="高雄市">高雄市</option>
-                <option value="屏東縣">屏東縣</option>
-              </optgroup>
-              <optgroup label="東部">
-                <option value="宜蘭縣">宜蘭縣</option>
-                <option value="花蓮縣">花蓮縣</option>
-                <option value="台東縣">台東縣</option>
-              </optgroup>
-              <optgroup label="離島">
-                <option value="澎湖縣">澎湖縣</option>
-                <option value="金門縣">金門縣</option>
-                <option value="連江縣">連江縣（馬祖）</option>
+              <option v-for="name in unlistedLocations" :key="name" :value="name">
+                {{ name }}
+              </option>
+              <optgroup v-for="group in CITY_GROUPS" :key="group.label" :label="group.label">
+                <option v-for="city in group.cities" :key="city.name" :value="city.name">
+                  {{ city.label || city.name }}
+                </option>
               </optgroup>
             </select>
 
@@ -323,6 +299,7 @@ import PageHeader from '@/components/ui/PageHeader.vue'
 import { useFormDirty } from '@/composables/useFormDirty'
 import { useMessage, useDialog } from 'naive-ui'
 import { logger } from '@/utils/logger'
+import { CITY_GROUPS, findCity, findUnlistedLocations } from '@/utils/taiwanCities'
 
 const router = useRouter()
 const profileStore = useProfileStore()
@@ -353,6 +330,11 @@ const originalFormData = ref({
   location_name: '',
   gps_location: null
 })
+
+// 原本存的、或剛定位到的地點不在縣市清單時，也要能在選單中顯示
+const unlistedLocations = computed(() =>
+  findUnlistedLocations(originalFormData.value.location_name, formData.value.location_name)
+)
 
 // 選擇的興趣標籤
 const selectedInterests = ref([])
@@ -598,71 +580,6 @@ const getCityFromCoords = (lat, lng) => {
 }
 
 /**
- * 將地點名稱轉換為經緯度（擴展版）
- */
-const geocodeLocation = (locationName) => {
-  // 輸入驗證
-  if (!locationName || typeof locationName !== 'string') {
-    logger.warn('地點名稱無效')
-    return null
-  }
-
-  // 長度限制
-  if (locationName.length > 50) {
-    logger.warn('地點名稱過長')
-    return null
-  }
-
-  // 只允許中文、英文、數字和常見符號
-  const validPattern = /^[\u4e00-\u9fa5a-zA-Z0-9\s-]+$/
-  if (!validPattern.test(locationName)) {
-    logger.warn('地點名稱包含無效字符')
-    return null
-  }
-
-  // 台灣所有縣市的經緯度（城市中心點座標）
-  const cityCoordinates = {
-    // 北部
-    台北市: { latitude: 25.033, longitude: 121.5654 },
-    新北市: { latitude: 25.012, longitude: 121.4659 },
-    基隆市: { latitude: 25.1276, longitude: 121.7392 },
-    桃園市: { latitude: 24.9936, longitude: 121.301 },
-    新竹市: { latitude: 24.8138, longitude: 120.9675 },
-    新竹縣: { latitude: 24.8387, longitude: 121.0177 },
-    // 中部
-    苗栗縣: { latitude: 24.5602, longitude: 120.8214 },
-    台中市: { latitude: 24.1477, longitude: 120.6736 },
-    彰化縣: { latitude: 24.0518, longitude: 120.5161 },
-    南投縣: { latitude: 23.9609, longitude: 120.9719 },
-    雲林縣: { latitude: 23.7092, longitude: 120.4313 },
-    // 南部
-    嘉義市: { latitude: 23.48, longitude: 120.4491 },
-    嘉義縣: { latitude: 23.4518, longitude: 120.2554 },
-    台南市: { latitude: 22.9997, longitude: 120.227 },
-    高雄市: { latitude: 22.6273, longitude: 120.3014 },
-    屏東縣: { latitude: 22.5519, longitude: 120.5487 },
-    // 東部
-    宜蘭縣: { latitude: 24.7021, longitude: 121.7378 },
-    花蓮縣: { latitude: 23.9871, longitude: 121.6015 },
-    台東縣: { latitude: 22.7583, longitude: 121.1444 },
-    // 離島
-    澎湖縣: { latitude: 23.5712, longitude: 119.5793 },
-    金門縣: { latitude: 24.4324, longitude: 118.317 },
-    連江縣: { latitude: 26.1605, longitude: 119.9515 } // 馬祖
-  }
-
-  // 直接匹配完整地點名稱
-  const coords = cityCoordinates[locationName]
-
-  if (!coords) {
-    logger.warn(`未找到城市座標: ${locationName}`)
-    return null
-  }
-
-  return coords
-}
-
-/**
  * 將 formData 中的位置欄位（gps_location / location_name）
  * 轉換為 API 所需的 location 物件，並清理臨時欄位。
  * @returns 處理後的 profileData，若地點無法識別則回傳 null
@@ -680,13 +597,13 @@ const resolveLocationData = (profileData) => {
   }
   // 降級：使用城市中心座標
   else if (profileData.location_name) {
-    const coords = geocodeLocation(profileData.location_name)
-    if (!coords) {
+    const city = findCity(profileData.location_name)
+    if (!city) {
       return null
     }
     profileData.location = {
-      latitude: coords.latitude,
-      longitude: coords.longitude,
+      latitude: city.latitude,
+      longitude: city.longitude,
       location_name: profileData.location_name
     }
     delete profileData.location_name

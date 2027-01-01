@@ -5,7 +5,7 @@
 """
 
 import uuid
-from datetime import date
+from datetime import UTC, date, datetime
 from unittest.mock import AsyncMock, patch
 
 import pytest
@@ -136,6 +136,38 @@ class TestGetSensitiveWords:
             assert "id" in word
             # UUID 應該是有效的 UUID 字串格式
             uuid.UUID(word["id"])  # 如果格式錯誤會拋出異常
+
+    async def test_pages_follow_fixed_order(
+        self, client: AsyncClient, admin_headers: dict, test_db: AsyncSession
+    ):
+        """測試：同一批建立的詞（created_at 相同）依 id 排序，換頁不重複、不遺漏"""
+        created_at = datetime(2026, 1, 1, tzinfo=UTC)
+        words = [
+            SensitiveWord(
+                id=uuid.uuid4(),
+                word=f"分頁測試詞{index}",
+                category="OTHER",
+                severity="LOW",
+                action="WARN",
+                created_at=created_at,
+            )
+            for index in range(5)
+        ]
+        test_db.add_all(words)
+        await test_db.commit()
+
+        seen = []
+        for page in (1, 2, 3):
+            response = await client.get(
+                "/api/moderation/sensitive-words",
+                headers=admin_headers,
+                params={"page": page, "page_size": 2},
+            )
+            data = response.json()
+            assert data["total"] == 5
+            seen += [word["id"] for word in data["words"]]
+
+        assert seen == sorted(str(word.id) for word in words)
 
     async def test_get_sensitive_words_unauthorized(self, client: AsyncClient):
         """測試：無 Token 返回 401 Unauthorized"""

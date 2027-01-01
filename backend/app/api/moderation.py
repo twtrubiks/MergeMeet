@@ -67,8 +67,8 @@ async def get_sensitive_words(
     total_result = await db.execute(count_query)
     total = total_result.scalar()
 
-    # 分頁查詢
-    query = query.order_by(desc(SensitiveWord.created_at))
+    # 分頁查詢（同一批建立的詞 created_at 相同，加上 id 才不會在換頁時重複或漏掉）
+    query = query.order_by(desc(SensitiveWord.created_at), SensitiveWord.id)
     query = query.offset((page - 1) * page_size).limit(page_size)
 
     result = await db.execute(query)
