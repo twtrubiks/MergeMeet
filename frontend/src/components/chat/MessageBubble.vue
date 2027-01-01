@@ -23,27 +23,13 @@
           @select="handleDropdownSelect"
           @clickoutside="showDropdown = false"
         >
-          <div
-            :class="[
-              'message-content',
-              isOwn ? 'bg-blue-500 text-white' : 'bg-gray-100 text-gray-900'
-            ]"
-            @contextmenu.prevent="handleContextMenu"
-          >
+          <div class="message-content" @contextmenu.prevent="handleContextMenu">
             {{ message.content }}
           </div>
         </n-dropdown>
 
         <!-- 對方的訊息（不可刪除） -->
-        <div
-          v-else
-          :class="[
-            'message-content',
-            isOwn ? 'bg-blue-500 text-white' : 'bg-gray-100 text-gray-900'
-          ]"
-        >
-          {{ message.content }}
-        </div>
+        <div v-else class="message-content">{{ message.content }}</div>
       </template>
 
       <!-- 圖片/GIF 訊息 -->
@@ -80,9 +66,6 @@
         <span v-else-if="isOwn" class="message-status"> ✓ 已送達 </span>
       </div>
     </div>
-
-    <!-- 空白佔位 (避免頭像影響排版) -->
-    <div v-if="isOwn" class="message-spacer"></div>
   </div>
 </template>
 
@@ -212,17 +195,13 @@ const formattedTime = computed(() => {
 <style scoped>
 .message-bubble {
   display: flex;
-  align-items: flex-end;
-  margin-bottom: 12px;
-  gap: 8px;
+  align-items: flex-start;
+  gap: var(--space-2);
+  margin-bottom: var(--space-4);
 }
 
 .message-own {
   flex-direction: row-reverse;
-}
-
-.message-other {
-  flex-direction: row;
 }
 
 .message-avatar {
@@ -232,94 +211,70 @@ const formattedTime = computed(() => {
 }
 
 .message-content-wrapper {
-  max-width: 70%;
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  align-items: flex-start;
+  gap: var(--space-1);
+  max-width: 75%;
 }
 
 .message-own .message-content-wrapper {
   align-items: flex-end;
 }
 
-.message-other .message-content-wrapper {
-  align-items: flex-start;
-}
-
 .message-content {
-  padding: 10px 14px;
-  border-radius: 18px;
-  word-wrap: break-word;
-  word-break: break-word;
+  padding: 10px 16px;
+  border-radius: 20px;
+  background: var(--color-primary-50);
+  color: var(--color-text-primary);
+  line-height: var(--line-height-normal);
+  overflow-wrap: anywhere;
   white-space: pre-wrap;
-  font-size: 14px;
-  line-height: 1.5;
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.1);
-  cursor: context-menu;
-  user-select: text;
-}
-
-.message-own .message-content {
-  border-bottom-right-radius: 4px;
 }
 
 .message-other .message-content {
-  border-bottom-left-radius: 4px;
+  border-top-left-radius: 6px;
+}
+
+.message-own .message-content {
+  border-top-right-radius: 6px;
+  background: var(--color-primary-600);
+  color: #fff;
 }
 
 /* 圖片訊息樣式 */
 .message-image {
   position: relative;
   max-width: 250px;
-  border-radius: 12px;
+  border-radius: var(--radius-lg);
   overflow: hidden;
   cursor: pointer;
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.15);
-  transition: transform 0.2s ease;
-}
-
-.message-image:hover {
-  transform: scale(1.02);
 }
 
 .message-image img {
-  width: 100%;
   display: block;
-  background-color: var(--color-background-light);
+  width: 100%;
+  background-color: var(--color-surface-muted);
 }
 
 .gif-badge {
   position: absolute;
   bottom: 8px;
   left: 8px;
-  background: rgba(0, 0, 0, 0.6);
-  color: white;
   padding: 2px 8px;
-  border-radius: 4px;
-  font-size: 12px;
-  font-weight: 600;
+  border-radius: 6px;
+  background: rgba(45, 34, 38, 0.7);
+  color: #fff;
+  font-size: var(--font-size-xs);
+  font-weight: var(--font-weight-semibold);
 }
 
 .message-info {
   display: flex;
-  align-items: center;
-  gap: 4px;
-  font-size: 11px;
+  gap: var(--space-2);
+  padding: 0 var(--space-1);
+  font-size: var(--font-size-xs);
   color: var(--color-text-muted);
-  padding: 0 4px;
-}
-
-.message-time {
   white-space: nowrap;
-}
-
-.message-status {
-  color: #1890ff;
-  white-space: nowrap;
-}
-
-.message-spacer {
-  flex-shrink: 0;
-  width: 32px;
 }
 </style>

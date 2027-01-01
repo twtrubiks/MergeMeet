@@ -35,7 +35,6 @@
     >
       <Icon :name="showPassword ? 'eye-off' : 'eye'" size="sm" decorative />
     </button>
-    <div class="input-border"></div>
     <div v-if="error" :id="`${id}-error`" class="error-message" role="alert" aria-live="assertive">
       {{ error }}
     </div>
@@ -118,146 +117,94 @@ const togglePasswordVisibility = () => {
 
 .input-field {
   width: 100%;
-  padding: 16px 16px 8px;
-  border: 2px solid var(--color-border);
-  border-radius: 12px;
-  font-size: 1rem;
-  background: white;
-  transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+  height: 52px;
+  padding: 0 var(--space-4);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  font-size: var(--font-size-base);
+  background: var(--color-surface);
   outline: none;
+  transition:
+    border-color var(--duration-normal),
+    box-shadow var(--duration-normal);
+}
+
+.input-field:hover:not(:disabled) {
+  border-color: var(--color-primary-300);
 }
 
 .input-field:focus {
-  border-color: var(--color-primary-500);
-  box-shadow: 0 0 0 4px var(--color-primary-alpha-10);
+  border-color: var(--color-primary-600);
+  box-shadow: 0 0 0 3px var(--color-primary-alpha-20);
 }
 
 .input-field:disabled {
-  background-color: var(--color-background-light);
+  background-color: var(--color-surface-muted);
   cursor: not-allowed;
-  opacity: 0.7;
 }
 
+/* 以輸入框高度定位，不受下方錯誤訊息影響 */
 .input-label {
   position: absolute;
-  left: 16px;
-  top: 50%;
+  left: 12px;
+  top: 26px;
   transform: translateY(-50%);
-  color: var(--color-text-light);
-  font-size: 1rem;
-  pointer-events: none;
-  transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
-  background: white;
   padding: 0 4px;
+  border-radius: 4px;
+  background: var(--color-surface);
+  color: var(--color-text-muted);
+  pointer-events: none;
+  transition:
+    top var(--duration-normal) var(--easing-default),
+    font-size var(--duration-normal) var(--easing-default);
 }
 
 .floating-input.has-value .input-label,
 .floating-input.is-focused .input-label {
   top: 0;
-  font-size: 0.75rem;
-  color: var(--color-primary-500);
-  font-weight: 600;
+  font-size: var(--font-size-xs);
+  font-weight: var(--font-weight-semibold);
+}
+
+.floating-input.is-focused .input-label {
+  color: var(--color-primary-700);
 }
 
 .floating-input.has-error .input-field {
-  border-color: var(--color-error-500);
+  border-color: var(--color-danger);
 }
 
-.floating-input.has-error .input-field:focus {
-  box-shadow: 0 0 0 4px var(--color-error-alpha-10);
-}
-
-.floating-input.has-error .input-label {
-  color: var(--color-error-500);
-}
-
-.input-border {
-  position: absolute;
-  bottom: 0;
-  left: 50%;
-  width: 0;
-  height: 2px;
-  background: var(--color-primary-gradient);
-  transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
-  transform: translateX(-50%);
-}
-
-.floating-input.is-focused .input-border {
-  width: 100%;
+.floating-input.has-error .input-label,
+.error-message {
+  color: var(--color-danger);
 }
 
 .error-message {
-  position: absolute;
-  top: 100%;
-  left: 0;
-  font-size: 0.75rem;
-  color: var(--color-error-500);
-  margin-top: 4px;
-  animation: slideDown 0.3s ease;
+  margin-top: var(--space-2);
+  font-size: var(--font-size-sm);
 }
 
-@keyframes slideDown {
-  from {
-    opacity: 0;
-    transform: translateY(-10px);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
-}
-
-/* Glow effect on focus */
-.floating-input.is-focused .input-field {
-  box-shadow:
-    0 0 0 4px var(--color-primary-alpha-20),
-    0 8px 16px var(--color-primary-alpha-10);
-}
-
-/* Password toggle button */
 .floating-input.has-toggle .input-field {
-  padding-right: 48px;
+  padding-right: 52px;
 }
 
 .password-toggle {
   position: absolute;
-  right: 12px;
-  top: 50%;
-  transform: translateY(-50%);
-  background: none;
-  border: none;
-  padding: 8px;
-  cursor: pointer;
-  color: var(--color-text-muted);
+  right: 4px;
+  top: 4px;
   display: flex;
   align-items: center;
   justify-content: center;
-  border-radius: 50%;
-  transition: all 0.2s ease;
+  width: var(--touch-target-min);
+  height: var(--touch-target-min);
+  border: none;
+  border-radius: var(--radius-full);
+  background: none;
+  color: var(--color-text-muted);
+  cursor: pointer;
 }
 
 .password-toggle:hover {
-  background: var(--color-primary-alpha-10);
-  color: var(--color-primary-500);
-}
-
-.password-toggle:focus {
-  outline: 2px solid var(--color-primary-500);
-  outline-offset: 2px;
-}
-
-.floating-input.has-error .password-toggle {
-  top: calc(50% - 10px);
-}
-
-@media (max-width: 480px) {
-  .floating-input {
-    margin-bottom: var(--space-5);
-  }
-
-  .input-field {
-    padding: var(--space-3) var(--space-3) var(--space-2);
-    font-size: var(--font-size-base);
-  }
+  color: var(--color-primary-700);
 }
 </style>

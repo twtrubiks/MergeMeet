@@ -79,13 +79,14 @@ import {
   DocumentTextOutline,
   ChevronForwardOutline,
   SendOutline,
-  EllipsisVerticalOutline
+  EllipsisVerticalOutline,
+  NotificationsOutline
 } from '@vicons/ionicons5'
 
 const props = defineProps({
   /**
    * 圖標名稱
-   * @type {'home' | 'heart' | 'heart-outline' | 'heart-half' | 'heart-dislike' | 'close' | 'close-outline' | 'close-circle' | 'alert' | 'alert-outline' | 'location' | 'search' | 'chat' | 'chatbubbles' | 'person' | 'people' | 'settings' | 'logout' | 'shield' | 'shield-check' | 'back' | 'undo' | 'refresh' | 'trash' | 'check' | 'check-circle' | 'checkmark-done' | 'warning' | 'info' | 'star' | 'star-outline' | 'camera' | 'time' | 'hourglass' | 'clipboard' | 'lock' | 'flash' | 'rocket' | 'edit' | 'eye' | 'eye-off' | 'male' | 'female' | 'male-female' | 'save' | 'sync' | 'hand' | 'stats' | 'image' | 'flag' | 'ban' | 'document-text' | 'chevron-forward' | 'send' | 'ellipsis-vertical'}
+   * @type {'home' | 'heart' | 'heart-outline' | 'heart-half' | 'heart-dislike' | 'close' | 'close-outline' | 'close-circle' | 'alert' | 'alert-outline' | 'location' | 'search' | 'chat' | 'chatbubbles' | 'person' | 'people' | 'settings' | 'logout' | 'shield' | 'shield-check' | 'back' | 'undo' | 'refresh' | 'trash' | 'check' | 'check-circle' | 'checkmark-done' | 'warning' | 'info' | 'star' | 'star-outline' | 'camera' | 'time' | 'hourglass' | 'clipboard' | 'lock' | 'flash' | 'rocket' | 'edit' | 'eye' | 'eye-off' | 'male' | 'female' | 'male-female' | 'save' | 'sync' | 'hand' | 'stats' | 'image' | 'flag' | 'ban' | 'document-text' | 'chevron-forward' | 'send' | 'ellipsis-vertical' | 'bell'}
    */
   name: {
     type: String,
@@ -172,7 +173,8 @@ const iconMap = {
   'document-text': DocumentTextOutline,
   'chevron-forward': ChevronForwardOutline,
   send: SendOutline,
-  'ellipsis-vertical': EllipsisVerticalOutline
+  'ellipsis-vertical': EllipsisVerticalOutline,
+  bell: NotificationsOutline
 }
 
 // 大小映射 (像素)

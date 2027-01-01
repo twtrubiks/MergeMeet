@@ -8,6 +8,8 @@ import Login from '@/views/Login.vue'
 
 const router = createRouter({
   history: createWebHistory(import.meta.env.BASE_URL),
+  // 換頁回到頂端；瀏覽器上一頁則回到原本的捲動位置
+  scrollBehavior: (to, from, savedPosition) => savedPosition || { top: 0 },
   routes: [
     {
       path: '/',
@@ -190,9 +192,9 @@ router.beforeEach(async (to, from, next) => {
     return
   }
 
-  // 已登入但訪問登入/註冊頁，導向首頁
-  if ((to.path === '/login' || to.path === '/register') && userStore.isAuthenticated) {
-    next('/')
+  // 首頁、登入、註冊只給未登入者：已登入者直接進探索頁，管理員進管理後台
+  if (['/', '/login', '/register'].includes(to.path) && userStore.isAuthenticated) {
+    next(userStore.isAdmin ? '/admin' : '/discovery')
     return
   }
 

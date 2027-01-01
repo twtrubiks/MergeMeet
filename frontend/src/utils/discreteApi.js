@@ -3,8 +3,10 @@
  * 用於在 Vue 組件外（如 axios 攔截器）顯示 UI 提示
  */
 import { createDiscreteApi } from 'naive-ui'
+import { themeOverrides } from '@/assets/theme'
 
 const { message } = createDiscreteApi(['message'], {
+  configProviderProps: { themeOverrides },
   messageProviderProps: {
     placement: 'top',
     duration: 3000,

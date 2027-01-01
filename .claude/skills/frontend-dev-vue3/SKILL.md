@@ -16,6 +16,10 @@ description: 在 MergeMeet 開發前端功能時使用此 skill。提供 Vue 3 C
 ```
 frontend/
 ├── src/
+│   ├── assets/
+│   │   ├── styles/tokens.css   # 色彩、間距、圓角等 CSS 變數
+│   │   ├── styles/base.css     # 共用 class：.page、.card、.list-row、.field、.control
+│   │   └── theme.js            # Naive UI 主題（改色時與 tokens.css 一起改）
 │   ├── components/             # 可重用 Vue 組件
 │   │   ├── InterestSelector.vue
 │   │   ├── MatchModal.vue
@@ -23,19 +27,35 @@ frontend/
 │   │   ├── ReportModal.vue
 │   │   ├── NotificationBell.vue
 │   │   ├── UserDetailModal.vue
+│   │   ├── PersonCard.vue      # 配對、誰喜歡我的人物卡
+│   │   ├── ProfileContent.vue  # 完整檔案內容（探索頁與詳情彈窗共用）
+│   │   ├── admin/              # 管理後台組件
+│   │   │   └── StatGrid.vue
 │   │   ├── chat/               # 聊天相關組件
 │   │   │   ├── MessageBubble.vue
 │   │   │   ├── ChatImagePicker.vue
 │   │   │   └── ImagePreviewModal.vue
 │   │   ├── layout/             # 佈局組件
+│   │   │   ├── AuthLayout.vue  # 登入、註冊等未登入頁面的外框
 │   │   │   └── NavBar.vue
-│   │   └── ui/                 # UI 基礎組件
+│   │   └── ui/                 # UI 基礎組件（新頁面先找這裡有沒有現成的）
 │   │       ├── AnimatedButton.vue
 │   │       ├── Badge.vue
-│   │       ├── FeatureCard.vue
+│   │       ├── BaseModal.vue
+│   │       ├── BrandLogo.vue
+│   │       ├── ConfirmDialog.vue
+│   │       ├── EmptyState.vue
+│   │       ├── ErrorState.vue
 │   │       ├── FloatingInput.vue
-│   │       ├── GlassCard.vue
-│   │       └── HeartLoader.vue
+│   │       ├── HeartLoader.vue
+│   │       ├── Icon.vue
+│   │       ├── InlineAlert.vue
+│   │       ├── InterestTags.vue
+│   │       ├── NotificationIcon.vue
+│   │       ├── PageHeader.vue
+│   │       ├── PasswordRules.vue
+│   │       ├── SkeletonCard.vue
+│   │       └── SkeletonListItem.vue
 │   ├── views/                  # 頁面視圖
 │   │   ├── Home.vue
 │   │   ├── Register.vue

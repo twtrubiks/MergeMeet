@@ -1,103 +1,83 @@
 <template>
-  <div class="auth-container">
-    <div class="auth-card">
-      <div class="auth-header">
-        <div class="logo-animation">
-          <Icon name="chat" size="xl" decorative />
-        </div>
-        <h1>驗證您的 Email</h1>
-        <p>我們已發送驗證碼至</p>
-        <p class="email-display">{{ userEmail }}</p>
+  <!-- 驗證成功狀態 -->
+  <AuthLayout v-if="verifySuccess" title="驗證成功">
+    <InlineAlert tone="success">正在前往個人資料頁面...</InlineAlert>
+  </AuthLayout>
+
+  <!-- 驗證碼輸入表單 -->
+  <AuthLayout v-else title="驗證您的 Email">
+    <template #subtitle>
+      <p>
+        驗證碼已寄到 <strong>{{ userEmail }}</strong>
+      </p>
+    </template>
+
+    <form @submit.prevent="handleVerify">
+      <p class="field-label">請輸入 6 位數驗證碼</p>
+
+      <!-- 6 位數驗證碼輸入框 -->
+      <div class="code-inputs">
+        <input
+          v-for="i in 6"
+          :key="i"
+          :ref="
+            (el) => {
+              if (el) codeInputs[i - 1] = el
+            }
+          "
+          v-model="codeDigits[i - 1]"
+          type="text"
+          inputmode="numeric"
+          maxlength="1"
+          :disabled="isLoading"
+          :aria-label="`驗證碼第 ${i} 位，共 6 位`"
+          class="control code-input"
+          @input="handleCodeInput(i - 1, $event)"
+          @keydown="handleKeyDown(i - 1, $event)"
+          @paste="handlePaste"
+          @focus="handleFocus(i - 1)"
+        />
       </div>
 
-      <!-- 驗證成功狀態 -->
-      <div v-if="verifySuccess" class="success-state">
-        <div class="success-icon"><Icon name="check-circle" size="xl" decorative /></div>
-        <h2>驗證成功！</h2>
-        <p class="success-text">正在前往個人資料頁面...</p>
-      </div>
+      <!-- 錯誤訊息 -->
+      <InlineAlert v-if="error" tone="error" class="form-alert">{{ error }}</InlineAlert>
+      <InlineAlert v-if="resendSuccess" tone="success" class="form-alert">
+        驗證碼已重新發送，請查收郵件
+      </InlineAlert>
 
-      <!-- 驗證碼輸入表單 -->
-      <form v-else class="auth-form" @submit.prevent="handleVerify">
-        <p class="instruction">請輸入 6 位數驗證碼</p>
+      <AnimatedButton
+        type="submit"
+        block
+        :disabled="!isCodeComplete || isLoading"
+        :loading="isLoading"
+      >
+        驗證 Email
+      </AnimatedButton>
+    </form>
 
-        <!-- 6 位數驗證碼輸入框 -->
-        <div class="code-inputs">
-          <input
-            v-for="i in 6"
-            :key="i"
-            :ref="
-              (el) => {
-                if (el) codeInputs[i - 1] = el
-              }
-            "
-            v-model="codeDigits[i - 1]"
-            type="text"
-            inputmode="numeric"
-            maxlength="1"
-            :disabled="isLoading"
-            :aria-label="`驗證碼第 ${i} 位，共 6 位`"
-            class="code-input"
-            :class="{ 'has-value': codeDigits[i - 1] }"
-            @input="handleCodeInput(i - 1, $event)"
-            @keydown="handleKeyDown(i - 1, $event)"
-            @paste="handlePaste"
-            @focus="handleFocus(i - 1)"
-          />
-        </div>
-
-        <!-- 錯誤訊息 -->
-        <p v-if="error" class="error-message">{{ error }}</p>
-
-        <!-- 驗證按鈕 -->
-        <AnimatedButton
-          type="submit"
-          variant="primary"
-          :disabled="!isCodeComplete || isLoading"
-          :loading="isLoading"
-        >
-          <span v-if="!isLoading">驗證 Email</span>
-        </AnimatedButton>
-
-        <!-- 重新發送區塊 -->
-        <div class="resend-section">
-          <p v-if="cooldownSeconds > 0" class="cooldown-text">
-            {{ cooldownSeconds }} 秒後可重新發送
-          </p>
-          <button
-            v-else
-            type="button"
-            :disabled="isResending"
-            class="resend-btn"
-            @click="handleResend"
-          >
-            {{ isResending ? '發送中...' : '重新發送驗證碼' }}
-          </button>
-          <p v-if="resendSuccess" class="resend-success">驗證碼已重新發送，請查收郵件</p>
-        </div>
-
-        <!-- 提示 -->
-        <div class="hint-section">
-          <p class="hint-text">沒有收到郵件？請檢查垃圾郵件資料夾</p>
-        </div>
-      </form>
-    </div>
-
-    <!-- 裝飾性背景元素 -->
-    <div class="bg-decoration">
-      <div class="circle circle-1"></div>
-      <div class="circle circle-2"></div>
-      <div class="circle circle-3"></div>
-    </div>
-  </div>
+    <template #footer>
+      沒有收到郵件？請檢查垃圾郵件資料夾，或
+      <span v-if="cooldownSeconds > 0">{{ cooldownSeconds }} 秒後可重新發送</span>
+      <button
+        v-else
+        type="button"
+        :disabled="isResending"
+        class="text-link resend-btn"
+        @click="handleResend"
+      >
+        {{ isResending ? '發送中...' : '重新發送驗證碼' }}
+      </button>
+    </template>
+  </AuthLayout>
 </template>
 
 <script setup>
 import { ref, computed, onMounted, onUnmounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { useUserStore } from '@/stores/user'
+import AuthLayout from '@/components/layout/AuthLayout.vue'
 import AnimatedButton from '@/components/ui/AnimatedButton.vue'
-import Icon from '@/components/ui/Icon.vue'
+import InlineAlert from '@/components/ui/InlineAlert.vue'
 
 const router = useRouter()
 const userStore = useUserStore()
@@ -266,324 +246,28 @@ onUnmounted(() => {
 </script>
 
 <style scoped>
-.auth-container {
-  position: relative;
-  min-height: 100vh;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background: linear-gradient(135deg, #11998e 0%, #38ef7d 100%);
-  padding: 20px;
-  overflow: hidden;
+.form-alert {
+  margin-bottom: var(--space-5);
 }
 
-/* 裝飾性背景動畫 */
-.bg-decoration {
-  position: absolute;
-  top: 0;
-  left: 0;
-  width: 100%;
-  height: 100%;
-  overflow: hidden;
-  pointer-events: none;
-  z-index: 0;
-}
-
-.circle {
-  position: absolute;
-  border-radius: 50%;
-  background: rgba(255, 255, 255, 0.1);
-  animation: float 20s infinite ease-in-out;
-}
-
-.circle-1 {
-  width: 300px;
-  height: 300px;
-  top: -100px;
-  left: -100px;
-  animation-delay: 0s;
-}
-
-.circle-2 {
-  width: 200px;
-  height: 200px;
-  bottom: -50px;
-  right: -50px;
-  animation-delay: 5s;
-}
-
-.circle-3 {
-  width: 150px;
-  height: 150px;
-  top: 50%;
-  right: 10%;
-  animation-delay: 10s;
-}
-
-@keyframes float {
-  0%,
-  100% {
-    transform: translate(0, 0) scale(1);
-  }
-  33% {
-    transform: translate(30px, -30px) scale(1.1);
-  }
-  66% {
-    transform: translate(-20px, 20px) scale(0.9);
-  }
-}
-
-.auth-card {
-  position: relative;
-  z-index: 1;
-  background: rgba(255, 255, 255, 0.97);
-  border-radius: 24px;
-  padding: 48px;
-  max-width: 480px;
-  width: 100%;
-  box-shadow:
-    0 20px 60px rgba(0, 0, 0, 0.3),
-    0 0 0 1px rgba(255, 255, 255, 0.2);
-  animation: slideUp 0.5s ease-out;
-}
-
-@keyframes slideUp {
-  from {
-    opacity: 0;
-    transform: translateY(30px);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
-}
-
-.auth-header {
-  text-align: center;
-  margin-bottom: 32px;
-}
-
-.logo-animation {
-  margin-bottom: 20px;
-}
-
-.logo-icon {
-  display: inline-block;
-  font-size: 4rem;
-  animation: pulse 2s infinite;
-  filter: drop-shadow(0 4px 8px rgba(17, 153, 142, 0.3));
-}
-
-@keyframes pulse {
-  0%,
-  100% {
-    transform: scale(1);
-  }
-  50% {
-    transform: scale(1.05);
-  }
-}
-
-.auth-header h1 {
-  font-size: 2rem;
-  font-weight: 700;
-  background: linear-gradient(135deg, #11998e 0%, #38ef7d 100%);
-  -webkit-background-clip: text;
-  -webkit-text-fill-color: transparent;
-  background-clip: text;
-  margin-bottom: 12px;
-}
-
-.auth-header p {
-  color: var(--color-text-muted);
-  font-size: 0.95rem;
-  margin: 4px 0;
-}
-
-.email-display {
-  color: #11998e !important;
-  font-weight: 600;
-  font-size: 1.1rem !important;
-}
-
-/* 成功狀態 */
-.success-state {
-  text-align: center;
-  padding: 20px 0;
-}
-
-.success-icon {
-  font-size: 4rem;
-  margin-bottom: 20px;
-  animation: bounce 0.6s ease-out;
-}
-
-@keyframes bounce {
-  0%,
-  100% {
-    transform: translateY(0);
-  }
-  50% {
-    transform: translateY(-10px);
-  }
-}
-
-.success-state h2 {
-  color: var(--color-success-500);
-  font-size: 1.8rem;
-  margin-bottom: 16px;
-  font-weight: 600;
-}
-
-.success-text {
-  color: var(--color-text-muted);
-  font-size: 1.1rem;
-}
-
-/* 表單 */
-.auth-form {
-  display: flex;
-  flex-direction: column;
-  gap: 20px;
-}
-
-.instruction {
-  text-align: center;
-  color: var(--color-text-muted);
-  font-size: 0.95rem;
-  margin-bottom: 8px;
-}
-
-/* 驗證碼輸入框 */
 .code-inputs {
-  display: flex;
-  justify-content: center;
-  gap: 12px;
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: var(--space-2);
+  margin-bottom: var(--space-6);
 }
 
 .code-input {
-  width: 52px;
-  height: 60px;
+  height: 56px;
+  padding: 0;
   text-align: center;
-  font-size: 1.8rem;
-  font-weight: 600;
-  border: 2px solid var(--color-border);
-  border-radius: var(--radius-md);
-  background: var(--color-background-light);
-  color: var(--color-text-primary);
-  transition: all 0.3s ease;
-  outline: none;
-}
-
-.code-input:focus {
-  border-color: var(--color-success-500);
-  background: var(--color-surface);
-  box-shadow: 0 0 0 3px var(--color-success-alpha-10);
-}
-
-.code-input.has-value {
-  border-color: var(--color-success-400);
-  background: var(--color-surface);
-}
-
-.code-input:disabled {
-  opacity: 0.6;
-  cursor: not-allowed;
-}
-
-/* 錯誤訊息 */
-.error-message {
-  color: var(--color-error-500);
-  font-size: 0.9rem;
-  text-align: center;
-  padding: 12px;
-  background: #ffebee;
-  border-radius: var(--radius-sm);
-}
-
-/* 重新發送區塊 */
-.resend-section {
-  text-align: center;
-  margin-top: 8px;
-}
-
-.cooldown-text {
-  color: var(--color-text-muted);
-  font-size: 0.9rem;
+  font-size: var(--font-size-2xl);
+  font-weight: var(--font-weight-bold);
 }
 
 .resend-btn {
-  background: none;
   border: none;
-  color: var(--color-success-600);
-  font-size: 0.95rem;
-  font-weight: 600;
+  background: none;
   cursor: pointer;
-  padding: 8px 16px;
-  border-radius: 8px;
-  transition: all 0.3s ease;
-}
-
-.resend-btn:hover:not(:disabled) {
-  background: var(--color-success-alpha-10);
-}
-
-.resend-btn:disabled {
-  color: var(--color-text-light);
-  cursor: not-allowed;
-}
-
-.resend-success {
-  color: var(--color-success-500);
-  font-size: 0.9rem;
-  margin-top: 8px;
-  animation: fadeIn 0.3s ease;
-}
-
-@keyframes fadeIn {
-  from {
-    opacity: 0;
-  }
-  to {
-    opacity: 1;
-  }
-}
-
-/* 提示區塊 */
-.hint-section {
-  text-align: center;
-  padding-top: 16px;
-  border-top: 1px solid var(--color-border);
-}
-
-.hint-text {
-  color: var(--color-text-muted);
-  font-size: 0.85rem;
-}
-
-/* 響應式設計 */
-@media (max-width: 480px) {
-  .auth-card {
-    padding: 32px 24px;
-  }
-
-  .auth-header h1 {
-    font-size: 1.6rem;
-  }
-
-  .logo-icon,
-  .success-icon {
-    font-size: 3rem;
-  }
-
-  .code-inputs {
-    gap: 8px;
-  }
-
-  .code-input {
-    width: 44px;
-    height: 52px;
-    font-size: 1.5rem;
-  }
 }
 </style>

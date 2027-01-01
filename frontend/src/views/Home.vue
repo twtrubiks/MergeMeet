@@ -1,336 +1,189 @@
+<!--
+  Home.vue
+  未登入訪客的介紹頁。已登入者由路由守衛直接導向探索頁（管理員導向管理後台）。
+-->
 <template>
   <div class="home">
-    <div class="container">
-      <!-- 頂部標題 -->
-      <div class="hero-section">
-        <div class="logo-animation">
-          <div class="logo-hearts">
-            <Icon name="heart" size="xl" decorative class="heart-icon heart-left" />
-            <Icon name="heart" size="xl" decorative class="heart-icon heart-right" />
-          </div>
+    <header class="home-header">
+      <BrandLogo />
+      <router-link to="/login" class="text-link login-link">登入</router-link>
+    </header>
+
+    <main class="hero">
+      <div class="hero-text">
+        <h1>從共同興趣<wbr />開始認識一個人</h1>
+        <p class="lead">
+          先看你們都喜歡什麼、對方怎麼介紹自己，再決定要不要喜歡。不趕時間，一次認識一個人。
+        </p>
+        <div class="hero-actions">
+          <AnimatedButton @click="$router.push('/register')">註冊帳號</AnimatedButton>
+          <AnimatedButton variant="secondary" @click="$router.push('/login')">
+            我有帳號了
+          </AnimatedButton>
         </div>
-        <h1>歡迎使用 MergeMeet</h1>
-        <p class="subtitle">遇見對的人，從這裡開始</p>
       </div>
 
-      <!-- 認證狀態卡片 -->
-      <GlassCard :hoverable="true" variant="primary">
-        <template #icon>
-          <Icon v-if="userStore.isAuthenticated" name="check-circle" size="lg" decorative />
-          <Icon v-else name="lock" size="lg" decorative />
-        </template>
-        <div class="auth-section">
-          <h2>{{ userStore.isAuthenticated ? '已登入' : '認證狀態' }}</h2>
-          <div v-if="userStore.isAuthenticated" class="auth-info">
-            <p class="user-email">{{ userStore.userEmail }}</p>
-            <div class="button-grid">
-              <AnimatedButton variant="primary" @click="$router.push('/discovery')">
-                <Icon name="search" size="sm" decorative /> 開始探索
-              </AnimatedButton>
-              <AnimatedButton variant="secondary" @click="$router.push('/matches')">
-                <Icon name="heart" size="sm" decorative /> 我的配對
-              </AnimatedButton>
-              <AnimatedButton variant="secondary" @click="$router.push('/profile')">
-                <Icon name="person" size="sm" decorative /> 個人檔案
-              </AnimatedButton>
-              <AnimatedButton variant="danger" @click="handleLogout">
-                <Icon name="logout" size="sm" decorative /> 登出
-              </AnimatedButton>
-            </div>
-          </div>
-          <div v-else class="auth-actions">
-            <p class="info-text">請登入或註冊以使用完整功能</p>
-            <div class="button-group">
-              <AnimatedButton variant="primary" @click="$router.push('/login')">
-                <Icon name="flash" size="sm" decorative /> 登入
-              </AnimatedButton>
-              <AnimatedButton variant="secondary" @click="$router.push('/register')">
-                <Icon name="rocket" size="sm" decorative /> 註冊
-              </AnimatedButton>
-            </div>
-          </div>
-        </div>
-      </GlassCard>
-    </div>
+      <!-- 產品示意：用真正的檔案元件呈現，內容為虛構範例 -->
+      <div class="preview" aria-hidden="true" inert>
+        <div class="preview-card"><ProfileContent :user="SAMPLE_USER" /></div>
+      </div>
+    </main>
 
-    <!-- 裝飾性背景元素 -->
-    <div class="bg-decoration">
-      <div class="circle circle-1"></div>
-      <div class="circle circle-2"></div>
-      <div class="circle circle-3"></div>
-      <div class="circle circle-4"></div>
-    </div>
+    <ul class="features">
+      <li v-for="feature in FEATURES" :key="feature.title">
+        <Icon :name="feature.icon" size="md" decorative class="feature-icon" />
+        <div>
+          <h2>{{ feature.title }}</h2>
+          <p>{{ feature.text }}</p>
+        </div>
+      </li>
+    </ul>
   </div>
 </template>
 
 <script setup>
-import { useRouter } from 'vue-router'
-import { useUserStore } from '@/stores/user'
+import ProfileContent from '@/components/ProfileContent.vue'
 import AnimatedButton from '@/components/ui/AnimatedButton.vue'
-import GlassCard from '@/components/ui/GlassCard.vue'
+import BrandLogo from '@/components/ui/BrandLogo.vue'
 import Icon from '@/components/ui/Icon.vue'
 
-const router = useRouter()
-const userStore = useUserStore()
-
-/**
- * 處理登出
- */
-const handleLogout = async () => {
-  // 等登出完成再跳轉：token 還沒清掉時路由守衛會把人導回原頁
-  await userStore.logout()
-  router.push('/login')
+const SAMPLE_USER = {
+  display_name: '小晴',
+  age: 28,
+  distance_km: 2.4,
+  bio: '週末喜歡往山裡跑，平日靠咖啡續命。想找個能一起慢慢散步聊天的人。',
+  interests: ['登山', '咖啡', '攝影', '閱讀'],
+  common_interests: ['登山', '咖啡'],
+  photos: []
 }
+
+const FEATURES = [
+  {
+    icon: 'people',
+    title: '看得懂的配對理由',
+    text: '依共同興趣、距離與活躍度推薦，並標出你們都喜歡的事。'
+  },
+  {
+    icon: 'chatbubbles',
+    title: '互相喜歡才能聊天',
+    text: '雙方都按下喜歡才會開啟對話，不會收到陌生訊息。'
+  },
+  {
+    icon: 'shield-check',
+    title: '安心使用',
+    text: '照片審核、封鎖與舉報，加上信任分數限制違規帳號。'
+  }
+]
 </script>
 
 <style scoped>
 .home {
-  position: relative;
-  min-height: 100vh;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background: var(--color-primary-gradient);
-  padding: var(--space-10) var(--space-5);
-  overflow: hidden;
-}
-
-/* 裝飾性背景動畫 */
-.bg-decoration {
-  position: absolute;
-  top: 0;
-  left: 0;
-  width: 100%;
-  height: 100%;
-  overflow: hidden;
-  pointer-events: none;
-  z-index: 0;
-}
-
-.circle {
-  position: absolute;
-  border-radius: 50%;
-  background: rgba(255, 255, 255, 0.08);
-  animation: float 60s infinite ease-in-out;
-}
-
-.circle-1 {
-  width: 400px;
-  height: 400px;
-  top: -150px;
-  left: -150px;
-  animation-delay: 0s;
-}
-
-.circle-2 {
-  width: 300px;
-  height: 300px;
-  bottom: -100px;
-  right: -100px;
-  animation-delay: 5s;
-}
-
-.circle-3 {
-  width: 200px;
-  height: 200px;
-  top: 40%;
-  right: 5%;
-  animation-delay: 10s;
-}
-
-.circle-4 {
-  width: 250px;
-  height: 250px;
-  bottom: 30%;
-  left: 5%;
-  animation-delay: 15s;
-}
-
-@keyframes float {
-  0%,
-  100% {
-    transform: translate(0, 0);
-  }
-  50% {
-    transform: translate(10px, -10px);
-  }
-}
-
-.container {
-  position: relative;
-  z-index: 1;
-  max-width: 1200px;
-  width: 100%;
-}
-
-/* Hero Section */
-.hero-section {
-  text-align: center;
-  margin-bottom: 48px;
-  animation: fadeIn 0.8s ease-out;
-}
-
-@keyframes fadeIn {
-  from {
-    opacity: 0;
-    transform: translateY(-20px);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
-}
-
-.logo-animation {
-  margin-bottom: 24px;
-}
-
-/* 品牌視覺簽名：雙心交疊 */
-.logo-hearts {
-  position: relative;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  height: 64px;
-}
-
-.heart-icon {
-  color: white;
-  filter: drop-shadow(0 4px 12px var(--color-like-alpha-40));
-}
-
-.heart-left {
-  transform: rotate(-12deg) translateX(6px);
-  animation: gentle-beat 3s ease-in-out infinite;
-}
-
-.heart-right {
-  transform: rotate(12deg) translateX(-6px);
-  animation: gentle-beat 3s 0.3s ease-in-out infinite;
-}
-
-@keyframes gentle-beat {
-  0%,
-  100% {
-    transform: rotate(var(--rotate, -12deg)) translateX(var(--tx, 6px)) scale(1);
-  }
-  50% {
-    transform: rotate(var(--rotate, -12deg)) translateX(var(--tx, 6px)) scale(1.08);
-  }
-}
-
-.heart-left {
-  --rotate: -12deg;
-  --tx: 6px;
-}
-
-.heart-right {
-  --rotate: 12deg;
-  --tx: -6px;
-}
-
-h1 {
-  color: white;
-  font-size: 3.5rem;
-  font-weight: 800;
-  margin-bottom: 16px;
-  text-shadow: 0 4px 12px rgba(0, 0, 0, 0.2);
-  letter-spacing: -1px;
-}
-
-.subtitle {
-  color: rgba(255, 255, 255, 0.95);
-  font-size: 1.3rem;
-  font-weight: 300;
-  text-shadow: 0 2px 8px rgba(0, 0, 0, 0.1);
-}
-
-/* Auth Section */
-.auth-section h2 {
-  color: var(--color-text-primary);
-  font-size: 1.8rem;
-  font-weight: 700;
-  margin-bottom: 24px;
-  text-align: center;
-}
-
-.auth-info {
   display: flex;
   flex-direction: column;
-  gap: 24px;
+  min-height: 100dvh;
+  max-width: var(--page-wide);
+  margin: 0 auto;
+  padding: var(--space-4) var(--space-5) var(--space-10);
+}
+
+.home-header {
+  display: flex;
   align-items: center;
+  justify-content: space-between;
 }
 
-.user-email {
-  color: var(--color-text-primary);
-  font-weight: 600;
-  font-size: 1.1rem;
-  padding: 12px 24px;
-  background: rgba(0, 0, 0, 0.06);
-  border-radius: 12px;
+.login-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--touch-target-min);
 }
 
-.button-grid {
+.hero {
+  flex: 1;
   display: grid;
-  grid-template-columns: repeat(2, 1fr);
-  gap: 16px;
-  width: 100%;
-  max-width: 500px;
-}
-
-.auth-actions {
-  display: flex;
-  flex-direction: column;
-  gap: 20px;
+  grid-template-columns: minmax(0, 1.1fr) minmax(0, 0.9fr);
   align-items: center;
+  gap: var(--space-12);
+  padding: var(--space-8) 0;
 }
 
-.info-text {
+.hero-text h1 {
+  font-size: clamp(2.25rem, 5vw, 3.5rem);
+  font-weight: var(--font-weight-extrabold);
+  line-height: 1.15;
+  letter-spacing: -0.02em;
+  word-break: keep-all;
+}
+
+.lead {
+  max-width: 34ch;
+  margin-top: var(--space-5);
+  font-size: var(--font-size-lg);
+  line-height: var(--line-height-relaxed);
   color: var(--color-text-secondary);
-  font-size: 1.1rem;
-  font-weight: 500;
-  text-align: center;
 }
 
-.button-group {
+.hero-actions {
   display: flex;
-  gap: 16px;
-  justify-content: center;
   flex-wrap: wrap;
+  gap: var(--space-3);
+  margin-top: var(--space-8);
 }
 
-/* 響應式設計 */
+.preview-card {
+  max-width: 380px;
+  margin: 0 auto;
+  background: var(--color-surface);
+  border-radius: var(--radius-xl);
+  box-shadow: var(--shadow-card-hover);
+  overflow: hidden;
+}
+
+.preview-card :deep(.hero-photo) {
+  height: 200px;
+  background: linear-gradient(135deg, #fecdd3, #fed7aa);
+}
+
+.features {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--space-6);
+  padding-top: var(--space-8);
+  border-top: 1px solid var(--color-primary-200);
+  list-style: none;
+}
+
+.features li {
+  display: flex;
+  gap: var(--space-3);
+}
+
+.feature-icon {
+  flex-shrink: 0;
+  align-self: flex-start;
+  color: var(--color-primary-600);
+}
+
+.features h2 {
+  font-size: var(--font-size-base);
+  font-weight: var(--font-weight-bold);
+}
+
+.features p {
+  margin-top: var(--space-1);
+  font-size: var(--font-size-sm);
+  color: var(--color-text-muted);
+}
+
 @media (max-width: 768px) {
-  h1 {
-    font-size: 2.5rem;
+  .hero {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-8);
   }
 
-  .subtitle {
-    font-size: 1.1rem;
-  }
-
-  .button-grid {
-    grid-template-columns: 1fr;
+  .features {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-5);
   }
 }
-
-@media (max-width: 480px) {
-  .home {
-    padding: 20px 16px;
-  }
-
-  h1 {
-    font-size: 2rem;
-  }
-
-  .subtitle {
-    font-size: 1rem;
-  }
-
-  .auth-section h2 {
-    font-size: 1.5rem;
-  }
-}
-
-/* prefers-reduced-motion 由 tokens.css 全域處理 */
 </style>

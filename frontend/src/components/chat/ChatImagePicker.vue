@@ -1,7 +1,7 @@
 <template>
   <div class="chat-image-picker">
     <!-- 圖片選擇按鈕 -->
-    <n-button text :disabled="disabled" @click="triggerFileInput">
+    <n-button text class="picker-button" :disabled="disabled" @click="triggerFileInput">
       <template #icon>
         <Icon name="image" size="md" label="選擇圖片" />
       </template>
@@ -155,14 +155,19 @@ const confirmUpload = async () => {
   align-items: center;
 }
 
+.picker-button {
+  min-width: var(--touch-target-min);
+  min-height: var(--touch-target-min);
+}
+
 .image-preview {
   display: flex;
   justify-content: center;
   align-items: center;
   max-height: 400px;
   overflow: hidden;
-  border-radius: 8px;
-  background-color: var(--color-background-light);
+  border-radius: var(--radius-sm);
+  background-color: var(--color-surface-muted);
 }
 
 .image-preview img {

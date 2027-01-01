@@ -1,334 +1,224 @@
 <template>
-  <div class="settings-container">
-    <div class="settings-card">
-      <div class="settings-header">
-        <div class="logo-animation">
-          <Icon name="settings" size="xl" decorative />
-        </div>
-        <h1>帳號設定</h1>
-        <p>管理您的帳號與配對偏好</p>
-      </div>
+  <div class="page page--narrow">
+    <PageHeader title="設定" subtitle="配對偏好與帳號安全" />
 
-      <!-- Tab 導航 -->
-      <div class="settings-tabs">
-        <n-tabs v-model:value="activeTab" type="line" animated>
-          <!-- Tab 1: 配對設定（預設） -->
-          <n-tab-pane name="matching">
-            <template #tab>
-              <span class="tab-label"><Icon name="heart" size="sm" decorative /> 配對設定</span>
-            </template>
-            <div class="tab-content">
-              <!-- 載入中 -->
-              <div v-if="preferenceLoading" class="loading-state">
-                <div class="spinner"></div>
-                <p>載入中...</p>
-              </div>
+    <n-tabs v-model:value="activeTab" type="line" animated>
+      <!-- Tab 1: 配對設定（預設） -->
+      <n-tab-pane name="matching" tab="配對設定">
+        <HeartLoader v-if="preferenceLoading" text="載入設定..." />
 
-              <!-- 偏好設定表單 -->
-              <form v-else class="preference-form" @submit.prevent="handleSavePreferences">
-                <!-- 年齡範圍 -->
-                <div class="form-group">
-                  <label class="form-label">年齡範圍</label>
-                  <div class="age-range">
-                    <div class="age-input">
-                      <label>最小</label>
-                      <input
-                        v-model.number="preferences.minAge"
-                        type="number"
-                        min="18"
-                        max="99"
-                        :disabled="preferenceSaving"
-                      />
-                    </div>
-                    <span class="range-separator">～</span>
-                    <div class="age-input">
-                      <label>最大</label>
-                      <input
-                        v-model.number="preferences.maxAge"
-                        type="number"
-                        min="18"
-                        max="99"
-                        :disabled="preferenceSaving"
-                      />
-                    </div>
-                  </div>
-                  <p v-if="ageRangeError" class="field-error">{{ ageRangeError }}</p>
-                </div>
+        <form v-else class="card" @submit.prevent="handleSavePreferences">
+          <!-- 年齡範圍 -->
+          <fieldset class="field">
+            <legend class="field-label">年齡範圍</legend>
+            <div class="age-range">
+              <input
+                v-model.number="preferences.minAge"
+                class="control"
+                type="number"
+                min="18"
+                max="99"
+                aria-label="最小年齡"
+                :disabled="preferenceSaving"
+              />
+              <span aria-hidden="true">至</span>
+              <input
+                v-model.number="preferences.maxAge"
+                class="control"
+                type="number"
+                min="18"
+                max="99"
+                aria-label="最大年齡"
+                :disabled="preferenceSaving"
+              />
+              <span>歲</span>
+            </div>
+            <p v-if="ageRangeError" class="field-error">{{ ageRangeError }}</p>
+          </fieldset>
 
-                <!-- 最大距離 -->
-                <div class="form-group">
-                  <label class="form-label">最大距離</label>
-                  <div class="distance-input">
-                    <input
-                      v-model.number="preferences.maxDistance"
-                      type="range"
-                      min="1"
-                      max="500"
-                      :disabled="preferenceSaving"
-                    />
-                    <span class="distance-value">{{ preferences.maxDistance }} 公里</span>
-                  </div>
-                  <div class="distance-marks">
-                    <span>1km</span>
-                    <span>100km</span>
-                    <span>250km</span>
-                    <span>500km</span>
-                  </div>
-                </div>
+          <!-- 最大距離 -->
+          <div class="field">
+            <div class="distance-header">
+              <label class="field-label" for="max-distance">最大距離</label>
+              <output class="distance-value" for="max-distance">
+                {{ preferences.maxDistance }} 公里
+              </output>
+            </div>
+            <input
+              id="max-distance"
+              v-model.number="preferences.maxDistance"
+              class="distance-slider"
+              type="range"
+              min="1"
+              max="500"
+              :disabled="preferenceSaving"
+            />
+            <div class="distance-marks" aria-hidden="true">
+              <span>1 公里</span>
+              <span>500 公里</span>
+            </div>
+          </div>
 
-                <!-- 性別偏好 -->
-                <div class="form-group">
-                  <label class="form-label">性別偏好</label>
-                  <div class="gender-options">
-                    <label
-                      v-for="option in genderOptions"
-                      :key="option.value"
-                      class="gender-option"
-                      :class="{ active: preferences.genderPreference === option.value }"
-                    >
-                      <input
-                        v-model="preferences.genderPreference"
-                        type="radio"
-                        :value="option.value"
-                        :disabled="preferenceSaving"
-                      />
-                      <span class="option-icon"
-                        ><Icon :name="option.iconName" size="lg" decorative
-                      /></span>
-                      <span class="option-label">{{ option.label }}</span>
-                    </label>
-                  </div>
-                </div>
+          <!-- 性別偏好 -->
+          <fieldset class="field">
+            <legend class="field-label">想認識的對象</legend>
+            <div class="gender-options">
+              <label
+                v-for="option in genderOptions"
+                :key="option.value"
+                class="gender-option"
+                :class="{ active: preferences.genderPreference === option.value }"
+              >
+                <input
+                  v-model="preferences.genderPreference"
+                  class="sr-only"
+                  type="radio"
+                  name="gender-preference"
+                  :value="option.value"
+                  :disabled="preferenceSaving"
+                />
+                <Icon :name="option.iconName" size="md" decorative />
+                {{ option.label }}
+              </label>
+            </div>
+          </fieldset>
 
-                <!-- 錯誤訊息 -->
-                <p v-if="preferenceError" class="error-message">{{ preferenceError }}</p>
+          <InlineAlert v-if="preferenceError" tone="error">{{ preferenceError }}</InlineAlert>
+          <InlineAlert v-if="preferenceSaveSuccess" tone="success">偏好設定已儲存</InlineAlert>
 
-                <!-- 成功訊息 -->
-                <p v-if="preferenceSaveSuccess" class="success-message">
-                  <Icon name="check-circle" size="sm" decorative /> 偏好設定已儲存
-                </p>
+          <div class="form-actions">
+            <AnimatedButton
+              type="submit"
+              :disabled="!isPreferenceValid || preferenceSaving"
+              :loading="preferenceSaving"
+            >
+              儲存偏好
+            </AnimatedButton>
+          </div>
+        </form>
+      </n-tab-pane>
 
-                <!-- 儲存按鈕 -->
+      <!-- Tab 2: 帳號安全 -->
+      <n-tab-pane name="security" tab="帳號安全">
+        <!-- 修改密碼 -->
+        <section class="card">
+          <h2 class="section-title">修改密碼</h2>
+
+          <div v-if="changeSuccess" class="done-state">
+            <InlineAlert tone="success">密碼已修改，通知郵件已寄到您的信箱</InlineAlert>
+            <p class="redirect-text">{{ redirectCountdown }} 秒後前往登入頁</p>
+            <AnimatedButton block @click="goToLogin">立即登入</AnimatedButton>
+          </div>
+
+          <form v-else @submit.prevent="handleChangePassword">
+            <FloatingInput
+              id="current-password"
+              v-model="formData.currentPassword"
+              label="當前密碼"
+              type="password"
+              autocomplete="current-password"
+              :disabled="isLoading"
+              :required="true"
+              :error="currentPasswordError"
+            />
+            <FloatingInput
+              id="new-password"
+              v-model="formData.newPassword"
+              label="新密碼"
+              type="password"
+              autocomplete="new-password"
+              :disabled="isLoading"
+              :required="true"
+            />
+            <PasswordRules v-if="formData.newPassword" :strength="passwordStrength" />
+            <FloatingInput
+              id="confirm-password"
+              v-model="formData.confirmPassword"
+              label="確認新密碼"
+              type="password"
+              autocomplete="new-password"
+              :disabled="isLoading"
+              :required="true"
+              :error="passwordMismatchError"
+            />
+
+            <InlineAlert v-if="generalError" tone="error">{{ generalError }}</InlineAlert>
+
+            <div class="form-actions">
+              <AnimatedButton
+                type="submit"
+                :disabled="!isFormValid || isLoading"
+                :loading="isLoading"
+              >
+                修改密碼
+              </AnimatedButton>
+            </div>
+          </form>
+        </section>
+
+        <!-- 其他功能連結 -->
+        <nav class="list-card settings-links" aria-label="安全相關頁面">
+          <router-link to="/blocked" class="list-row">
+            <Icon name="shield" size="md" decorative class="link-icon" />
+            <span class="link-text">封鎖名單</span>
+            <Icon name="chevron-forward" size="sm" decorative class="link-arrow" />
+          </router-link>
+          <router-link to="/my-reports" class="list-row">
+            <Icon name="clipboard" size="md" decorative class="link-icon" />
+            <span class="link-text">舉報與申訴紀錄</span>
+            <Icon name="chevron-forward" size="sm" decorative class="link-arrow" />
+          </router-link>
+        </nav>
+
+        <!-- 刪除帳號 -->
+        <section class="card">
+          <h2 class="section-title">刪除帳號</h2>
+
+          <div v-if="deleteSuccess" class="done-state">
+            <InlineAlert tone="success">帳號已排定刪除，30 天內重新登入即可復原</InlineAlert>
+            <p class="redirect-text">{{ deleteRedirectCountdown }} 秒後前往登入頁</p>
+          </div>
+
+          <template v-else>
+            <p class="delete-description">
+              刪除後帳號會停用 30
+              天，期間重新登入即可復原。逾期後，個人資料、配對與聊天記錄會永久刪除，無法恢復。
+            </p>
+
+            <!-- 確認表單（點擊按鈕後展開） -->
+            <form v-if="showDeleteForm" class="delete-form" @submit.prevent="handleDeleteAccount">
+              <FloatingInput
+                id="delete-password"
+                v-model="deletePassword"
+                label="輸入密碼確認"
+                type="password"
+                autocomplete="current-password"
+                :disabled="deleteLoading"
+                :required="true"
+                :error="deletePasswordError"
+              />
+              <div class="form-actions">
+                <AnimatedButton variant="secondary" :disabled="deleteLoading" @click="cancelDelete">
+                  取消
+                </AnimatedButton>
                 <AnimatedButton
                   type="submit"
-                  variant="primary"
-                  :disabled="!isPreferenceValid || preferenceSaving"
-                  :loading="preferenceSaving"
+                  variant="danger"
+                  :disabled="!deletePassword || deleteLoading"
+                  :loading="deleteLoading"
                 >
-                  <span v-if="!preferenceSaving"
-                    ><Icon name="save" size="sm" decorative /> 儲存偏好</span
-                  >
+                  確認刪除
                 </AnimatedButton>
-              </form>
-            </div>
-          </n-tab-pane>
-
-          <!-- Tab 2: 帳號安全 -->
-          <n-tab-pane name="security">
-            <template #tab>
-              <span class="tab-label"><Icon name="shield" size="sm" decorative /> 帳號安全</span>
-            </template>
-            <div class="tab-content">
-              <!-- 密碼修改區塊 -->
-              <div class="settings-section">
-                <h3 class="subsection-title">
-                  <Icon name="lock" size="md" decorative />
-                  修改密碼
-                </h3>
-
-                <!-- 成功狀態 -->
-                <div v-if="changeSuccess" class="success-state">
-                  <div class="success-icon"><Icon name="check-circle" size="xl" decorative /></div>
-                  <h3>密碼修改成功！</h3>
-                  <p class="success-text">已發送通知郵件到您的信箱</p>
-                  <p class="redirect-text">{{ redirectCountdown }} 秒後自動跳轉至登入頁...</p>
-                  <AnimatedButton variant="primary" class="action-btn" @click="goToLogin">
-                    立即登入
-                  </AnimatedButton>
-                </div>
-
-                <!-- 密碼修改表單 -->
-                <form v-else class="password-form" @submit.prevent="handleChangePassword">
-                  <!-- 當前密碼 -->
-                  <FloatingInput
-                    id="current-password"
-                    v-model="formData.currentPassword"
-                    label="當前密碼"
-                    type="password"
-                    autocomplete="current-password"
-                    :disabled="isLoading"
-                    :required="true"
-                    :error="currentPasswordError"
-                  />
-
-                  <!-- 新密碼 -->
-                  <FloatingInput
-                    id="new-password"
-                    v-model="formData.newPassword"
-                    label="新密碼"
-                    type="password"
-                    autocomplete="new-password"
-                    :disabled="isLoading"
-                    :required="true"
-                  />
-
-                  <!-- 密碼強度指示器 -->
-                  <div v-if="formData.newPassword" class="password-strength">
-                    <span :class="{ valid: passwordStrength.length }">
-                      {{ passwordStrength.length ? '&#x2713;' : '&#x2717;' }} 至少 8 個字元
-                    </span>
-                    <span :class="{ valid: passwordStrength.uppercase }">
-                      {{ passwordStrength.uppercase ? '&#x2713;' : '&#x2717;' }} 包含大寫字母
-                    </span>
-                    <span :class="{ valid: passwordStrength.lowercase }">
-                      {{ passwordStrength.lowercase ? '&#x2713;' : '&#x2717;' }} 包含小寫字母
-                    </span>
-                    <span :class="{ valid: passwordStrength.number }">
-                      {{ passwordStrength.number ? '&#x2713;' : '&#x2717;' }} 包含數字
-                    </span>
-                  </div>
-
-                  <!-- 確認新密碼 -->
-                  <FloatingInput
-                    id="confirm-password"
-                    v-model="formData.confirmPassword"
-                    label="確認新密碼"
-                    type="password"
-                    autocomplete="new-password"
-                    :disabled="isLoading"
-                    :required="true"
-                    :error="passwordMismatchError"
-                  />
-
-                  <!-- 一般錯誤訊息 -->
-                  <p v-if="generalError" class="error-message">{{ generalError }}</p>
-
-                  <!-- 送出按鈕 -->
-                  <AnimatedButton
-                    type="submit"
-                    variant="primary"
-                    :disabled="!isFormValid || isLoading"
-                    :loading="isLoading"
-                  >
-                    <span v-if="!isLoading"
-                      ><Icon name="lock" size="sm" decorative /> 修改密碼</span
-                    >
-                  </AnimatedButton>
-                </form>
               </div>
+            </form>
 
-              <!-- 其他功能連結 -->
-              <div class="settings-section quick-links">
-                <h3 class="subsection-title">
-                  <Icon name="clipboard" size="md" decorative />
-                  其他功能
-                </h3>
-                <div class="link-list">
-                  <router-link to="/my-reports" class="link-item">
-                    <span class="link-icon"><Icon name="clipboard" size="md" decorative /></span>
-                    <span class="link-text">我的舉報記錄</span>
-                    <span class="link-arrow"
-                      ><Icon name="back" size="sm" decorative class="arrow-icon"
-                    /></span>
-                  </router-link>
-                  <router-link to="/blocked" class="link-item">
-                    <span class="link-icon"><Icon name="shield" size="md" decorative /></span>
-                    <span class="link-text">封鎖名單</span>
-                    <span class="link-arrow"
-                      ><Icon name="back" size="sm" decorative class="arrow-icon"
-                    /></span>
-                  </router-link>
-                </div>
-              </div>
-
-              <!-- 危險區域：刪除帳號 -->
-              <div class="settings-section danger-zone">
-                <h3 class="subsection-title danger-title">
-                  <Icon name="warning" size="md" decorative />
-                  刪除帳號
-                </h3>
-
-                <!-- 成功狀態 -->
-                <div v-if="deleteSuccess" class="success-state">
-                  <div class="success-icon"><Icon name="check-circle" size="xl" decorative /></div>
-                  <h3>帳號已排定刪除</h3>
-                  <p class="success-text">30 天內重新登入即可復原帳號</p>
-                  <p class="redirect-text">{{ deleteRedirectCountdown }} 秒後自動跳轉至登入頁...</p>
-                </div>
-
-                <template v-else>
-                  <p class="danger-description">
-                    刪除後帳號將停用並進入 30 天寬限期，期間重新登入即可復原；
-                    逾期後所有個人資料、配對與聊天記錄將永久刪除，無法恢復。
-                  </p>
-
-                  <!-- 確認表單（點擊按鈕後展開） -->
-                  <form
-                    v-if="showDeleteForm"
-                    class="delete-form"
-                    @submit.prevent="handleDeleteAccount"
-                  >
-                    <FloatingInput
-                      id="delete-password"
-                      v-model="deletePassword"
-                      label="輸入密碼確認"
-                      type="password"
-                      autocomplete="current-password"
-                      :disabled="deleteLoading"
-                      :required="true"
-                      :error="deletePasswordError"
-                    />
-                    <div class="delete-actions">
-                      <AnimatedButton
-                        type="button"
-                        variant="ghost"
-                        :disabled="deleteLoading"
-                        @click="cancelDelete"
-                      >
-                        取消
-                      </AnimatedButton>
-                      <AnimatedButton
-                        type="submit"
-                        variant="danger"
-                        :disabled="!deletePassword || deleteLoading"
-                        :loading="deleteLoading"
-                      >
-                        <span v-if="!deleteLoading"
-                          ><Icon name="trash" size="sm" decorative /> 確認刪除</span
-                        >
-                      </AnimatedButton>
-                    </div>
-                  </form>
-
-                  <AnimatedButton
-                    v-else
-                    type="button"
-                    variant="danger"
-                    @click="showDeleteForm = true"
-                  >
-                    <Icon name="trash" size="sm" decorative /> 刪除我的帳號
-                  </AnimatedButton>
-                </template>
-              </div>
-            </div>
-          </n-tab-pane>
-        </n-tabs>
-      </div>
-
-      <!-- 返回首頁連結 -->
-      <div class="settings-footer">
-        <router-link to="/" class="back-link"
-          ><Icon name="back" size="sm" decorative /> 返回首頁</router-link
-        >
-      </div>
-    </div>
-
-    <!-- 裝飾性背景元素 -->
-    <div class="bg-decoration">
-      <div class="circle circle-1"></div>
-      <div class="circle circle-2"></div>
-      <div class="circle circle-3"></div>
-    </div>
+            <AnimatedButton v-else variant="danger-outline" @click="showDeleteForm = true">
+              刪除我的帳號
+            </AnimatedButton>
+          </template>
+        </section>
+      </n-tab-pane>
+    </n-tabs>
   </div>
 </template>
 
@@ -342,7 +232,11 @@ import { useProfileStore } from '@/stores/profile'
 import { authAPI } from '@/api/auth'
 import AnimatedButton from '@/components/ui/AnimatedButton.vue'
 import FloatingInput from '@/components/ui/FloatingInput.vue'
+import HeartLoader from '@/components/ui/HeartLoader.vue'
 import Icon from '@/components/ui/Icon.vue'
+import InlineAlert from '@/components/ui/InlineAlert.vue'
+import PageHeader from '@/components/ui/PageHeader.vue'
+import PasswordRules from '@/components/ui/PasswordRules.vue'
 import { useFormDirty } from '@/composables/useFormDirty'
 
 // Tab 狀態
@@ -649,662 +543,125 @@ onUnmounted(() => {
 </script>
 
 <style scoped>
-.settings-container {
-  position: relative;
-  min-height: 100vh;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background: var(--color-primary-gradient);
-  padding: var(--space-5);
-  overflow: hidden;
+fieldset {
+  border: none;
+  min-width: 0;
 }
 
-/* 裝飾性背景動畫 */
-.bg-decoration {
-  position: absolute;
-  top: 0;
-  left: 0;
-  width: 100%;
-  height: 100%;
-  overflow: hidden;
-  pointer-events: none;
-  z-index: 0;
-}
-
-.circle {
-  position: absolute;
-  border-radius: 50%;
-  background: rgba(255, 255, 255, 0.1);
-  animation: float 20s infinite ease-in-out;
-}
-
-.circle-1 {
-  width: 300px;
-  height: 300px;
-  top: -100px;
-  left: -100px;
-  animation-delay: 0s;
-}
-
-.circle-2 {
-  width: 200px;
-  height: 200px;
-  bottom: -50px;
-  right: -50px;
-  animation-delay: 5s;
-}
-
-.circle-3 {
-  width: 150px;
-  height: 150px;
-  top: 50%;
-  right: 10%;
-  animation-delay: 10s;
-}
-
-@keyframes float {
-  0%,
-  100% {
-    transform: translate(0, 0) scale(1);
-  }
-  33% {
-    transform: translate(30px, -30px) scale(1.1);
-  }
-  66% {
-    transform: translate(-20px, 20px) scale(0.9);
-  }
-}
-
-.settings-card {
-  position: relative;
-  z-index: 1;
-  background: rgba(255, 255, 255, 0.97);
-  border-radius: var(--radius-xl);
-  padding: var(--space-12);
-  max-width: min(480px, calc(100vw - 40px));
-  width: 100%;
-  box-shadow: var(--shadow-xl);
-  animation: slideUp var(--duration-slow) var(--easing-out);
-}
-
-@keyframes slideUp {
-  from {
-    opacity: 0;
-    transform: translateY(30px);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
-}
-
-.settings-header {
-  text-align: center;
-  margin-bottom: 40px;
-}
-
-.logo-animation {
-  margin-bottom: 20px;
-}
-
-.logo-icon {
-  display: inline-block;
-  font-size: 4rem;
-  animation: pulse 2s infinite;
-  filter: drop-shadow(0 4px 8px var(--color-primary-alpha-30));
-}
-
-@keyframes pulse {
-  0%,
-  100% {
-    transform: scale(1);
-  }
-  50% {
-    transform: scale(1.05);
-  }
-}
-
-.settings-header h1 {
-  font-size: var(--font-size-3xl);
-  font-weight: var(--font-weight-bold);
-  background: var(--color-primary-gradient);
-  -webkit-background-clip: text;
-  -webkit-text-fill-color: transparent;
-  background-clip: text;
-  margin-bottom: var(--space-2);
-}
-
-.settings-header p {
-  color: var(--color-text-muted);
-  font-size: 1rem;
-}
-
-/* Tab 樣式 */
-.settings-tabs {
-  margin-top: 24px;
-}
-
-.settings-tabs :deep(.n-tabs-nav) {
-  padding: 0 8px;
-}
-
-.settings-tabs :deep(.n-tabs-tab) {
-  font-size: 1rem;
-  font-weight: 600;
-  padding: 12px 20px;
-  transition: all 0.3s ease;
-}
-
-.settings-tabs :deep(.n-tabs-tab:hover) {
-  color: var(--color-primary-600);
-}
-
-.settings-tabs :deep(.n-tabs-tab--active) {
-  color: var(--color-primary-600);
-}
-
-.settings-tabs :deep(.n-tabs-bar) {
-  background: var(--color-primary-gradient);
-}
-
-.tab-content {
-  padding: 24px 0;
-}
-
-/* 子區塊標題 */
-.subsection-title {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  font-size: 1.1rem;
-  font-weight: 600;
-  color: var(--color-text-primary);
-  margin-bottom: 20px;
-  padding-bottom: 12px;
-  border-bottom: 2px solid var(--color-border-light);
-}
-
-/* 區塊標題 */
-.settings-section {
-  margin-bottom: 24px;
-}
-
-.section-title {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  font-size: 1.2rem;
-  font-weight: 600;
-  color: var(--color-text-primary);
-  margin-bottom: 24px;
-  padding-bottom: 12px;
-  border-bottom: 2px solid var(--color-border-light);
-}
-
-.section-icon {
-  font-size: 1.4rem;
-}
-
-/* 成功狀態 */
-.success-state {
-  text-align: center;
-  padding: 20px 0;
-}
-
-.success-icon {
-  font-size: 4rem;
-  margin-bottom: 20px;
-  animation: bounce 0.6s ease-out;
-}
-
-@keyframes bounce {
-  0%,
-  100% {
-    transform: translateY(0);
-  }
-  50% {
-    transform: translateY(-10px);
-  }
-}
-
-.success-state h3 {
-  color: var(--color-success-500);
-  font-size: 1.8rem;
-  margin-bottom: 16px;
-  font-weight: 600;
-}
-
-.success-text {
-  color: var(--color-text-muted);
-  margin-bottom: 8px;
-  font-size: 1.1rem;
-}
-
-.redirect-text {
-  color: var(--color-text-muted);
-  font-size: 0.95rem;
-  margin-bottom: 24px;
-}
-
-.action-btn {
-  margin-top: 16px;
-}
-
-/* 表單 */
-.password-form {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-/* 密碼強度指示器 */
-.password-strength {
-  margin-top: 8px;
-  margin-bottom: 8px;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  font-size: 0.85rem;
-  padding: 12px;
-  background: var(--color-background-light);
-  border-radius: var(--radius-sm);
-}
-
-.password-strength span {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  color: var(--color-error-500);
-  transition: color 0.3s ease;
-}
-
-.password-strength span.valid {
-  color: var(--color-success-500);
-}
-
-.password-strength span::before {
-  content: '';
-  display: inline-block;
-  width: 4px;
-  height: 4px;
-  border-radius: 50%;
-  background: currentColor;
-}
-
-.error-message {
-  color: var(--color-error-500);
-  font-size: 0.9rem;
-  text-align: center;
-  padding: 12px;
-  background: #ffebee;
-  border-radius: var(--radius-sm);
-  margin-top: 8px;
-}
-
-/* 頁尾 */
-.settings-footer {
-  margin-top: 32px;
-  text-align: center;
-  padding-top: 24px;
-  border-top: 1px solid var(--color-border);
-}
-
-.back-link {
-  color: var(--color-primary-600);
-  text-decoration: none;
-  font-weight: var(--font-weight-semibold);
-  transition: all var(--duration-slow) var(--easing-default);
-}
-
-.back-link:hover {
-  color: var(--color-primary-700);
-}
-
-/* 配對偏好設定 */
-.preference-form {
-  display: flex;
-  flex-direction: column;
-  gap: 24px;
-}
-
-.form-group {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.form-label {
-  font-weight: 600;
-  color: var(--color-text-primary);
-  font-size: 0.95rem;
-}
-
-/* 年齡範圍 */
+/* === 年齡範圍 === */
 .age-range {
   display: flex;
   align-items: center;
-  gap: 16px;
+  gap: var(--space-3);
+  color: var(--color-text-secondary);
 }
 
-.age-input {
-  flex: 1;
+.age-range .control {
+  max-width: 120px;
+}
+
+/* === 最大距離 === */
+.distance-header {
   display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-
-.age-input label {
-  font-size: 0.8rem;
-  color: var(--color-text-muted);
-}
-
-.age-input input {
-  padding: 12px 16px;
-  border: 2px solid var(--color-border);
-  border-radius: var(--radius-md);
-  font-size: 1rem;
-  text-align: center;
-  transition: border-color 0.3s ease;
-}
-
-.age-input input:focus {
-  outline: none;
-  border-color: var(--color-primary-600);
-}
-
-.age-input input:disabled {
-  background: var(--color-background-light);
-  cursor: not-allowed;
-}
-
-.range-separator {
-  font-size: 1.5rem;
-  color: var(--color-text-muted);
-  padding-top: 20px;
-}
-
-.field-error {
-  color: var(--color-error-500);
-  font-size: 0.85rem;
-  margin: 0;
-}
-
-/* 距離滑桿 */
-.distance-input {
-  display: flex;
-  align-items: center;
-  gap: 16px;
-}
-
-.distance-input input[type='range'] {
-  flex: 1;
-  height: 8px;
-  -webkit-appearance: none;
-  appearance: none;
-  background: var(--color-primary-gradient);
-  border-radius: var(--radius-sm);
-  outline: none;
-}
-
-.distance-input input[type='range']::-webkit-slider-thumb {
-  -webkit-appearance: none;
-  appearance: none;
-  width: 24px;
-  height: 24px;
-  background: white;
-  border: 3px solid var(--color-primary-600);
-  border-radius: 50%;
-  cursor: pointer;
-  box-shadow: var(--shadow-sm);
-  transition: transform var(--duration-normal) var(--easing-default);
-}
-
-.distance-input input[type='range']::-webkit-slider-thumb:hover {
-  transform: scale(1.1);
-}
-
-.distance-input input[type='range']::-moz-range-thumb {
-  width: 24px;
-  height: 24px;
-  background: white;
-  border: 3px solid var(--color-primary-600);
-  border-radius: 50%;
-  cursor: pointer;
-  box-shadow: var(--shadow-sm);
+  align-items: baseline;
+  justify-content: space-between;
 }
 
 .distance-value {
-  min-width: 80px;
-  text-align: right;
-  font-weight: var(--font-weight-semibold);
-  color: var(--color-primary-600);
+  font-weight: var(--font-weight-bold);
+  color: var(--color-primary-700);
+}
+
+.distance-slider {
+  display: block;
+  width: 100%;
+  height: var(--touch-target-min);
+  accent-color: var(--color-primary-600);
+  cursor: pointer;
+}
+
+.distance-slider:disabled {
+  cursor: not-allowed;
 }
 
 .distance-marks {
   display: flex;
   justify-content: space-between;
-  font-size: 0.75rem;
+  font-size: var(--font-size-sm);
   color: var(--color-text-muted);
-  padding: 0 4px;
 }
 
-/* 性別選項 */
+/* === 性別偏好 === */
 .gender-options {
   display: grid;
   grid-template-columns: repeat(2, 1fr);
-  gap: 12px;
+  gap: var(--space-3);
 }
 
 .gender-option {
   display: flex;
-  flex-direction: column;
   align-items: center;
-  gap: 8px;
-  padding: 16px;
-  border: 2px solid var(--color-border);
+  justify-content: center;
+  gap: var(--space-2);
+  min-height: 48px;
+  padding: var(--space-3);
+  border: 1px solid var(--color-border);
   border-radius: var(--radius-md);
+  color: var(--color-text-secondary);
+  font-weight: var(--font-weight-medium);
   cursor: pointer;
-  transition: all 0.3s ease;
-  background: white;
+  transition:
+    border-color var(--duration-normal),
+    background-color var(--duration-normal);
 }
 
 .gender-option:hover {
-  border-color: var(--color-primary-600);
-  background: var(--color-background);
+  border-color: var(--color-primary-300);
 }
 
 .gender-option.active {
   border-color: var(--color-primary-600);
-  background: var(--color-primary-alpha-10);
+  background: var(--color-primary-50);
+  color: var(--color-primary-700);
 }
 
-.gender-option input {
-  display: none;
+.gender-option:focus-within {
+  outline: 3px solid var(--color-primary-600);
+  outline-offset: 2px;
 }
 
-.option-icon {
-  font-size: 2rem;
+/* === 其他功能連結 === */
+.settings-links {
+  margin: var(--space-4) 0;
 }
 
-.option-label {
-  font-size: 0.9rem;
-  font-weight: 500;
+.settings-links .list-row {
   color: var(--color-text-primary);
-}
-
-/* 成功訊息 */
-.success-message {
-  color: var(--color-success-500);
-  font-size: 0.9rem;
-  text-align: center;
-  padding: 12px;
-  background: #e8f5e9;
-  border-radius: var(--radius-sm);
-  margin: 0;
-}
-
-/* 載入狀態 */
-.loading-state {
-  text-align: center;
-  padding: 40px 20px;
-}
-
-.spinner {
-  width: 40px;
-  height: 40px;
-  margin: 0 auto var(--space-4);
-  border: 4px solid var(--color-border-light);
-  border-top: 4px solid var(--color-primary-600);
-  border-radius: 50%;
-  animation: spin 1s linear infinite;
-}
-
-@keyframes spin {
-  0% {
-    transform: rotate(0deg);
-  }
-  100% {
-    transform: rotate(360deg);
-  }
-}
-
-.loading-state p {
-  color: var(--color-text-muted);
-  font-size: 0.95rem;
-}
-
-/* 快捷連結 */
-.quick-links {
-  margin-top: 24px;
-}
-
-.link-list {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-
-.link-item {
-  display: flex;
-  align-items: center;
-  padding: 16px 20px;
-  background: var(--color-background-light);
-  border-radius: var(--radius-md);
   text-decoration: none;
-  color: var(--color-text-primary);
-  transition: all 0.3s ease;
-}
-
-.link-item:hover {
-  background: var(--color-primary-alpha-10);
-  transform: translateX(4px);
 }
 
 .link-icon {
-  font-size: 1.5rem;
-  margin-right: 16px;
+  color: var(--color-primary-600);
 }
 
 .link-text {
   flex: 1;
-  font-weight: 500;
-  font-size: 1rem;
+  font-weight: var(--font-weight-medium);
 }
 
 .link-arrow {
-  display: flex;
-  align-items: center;
   color: var(--color-text-muted);
-  transition: transform 0.3s ease;
 }
 
-.link-arrow .arrow-icon {
-  transform: rotate(180deg);
-}
-
-.link-item:hover .link-arrow {
-  transform: translateX(4px);
-  color: var(--color-primary-600);
-}
-
-/* Tab 標籤樣式 */
-.tab-label {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-}
-
-/* 危險區域：刪除帳號 */
-.danger-zone {
-  margin-top: 24px;
-  padding: 20px;
-  border: 2px solid var(--color-error-500);
-  border-radius: var(--radius-md);
-  background: #fff5f5;
-}
-
-.danger-zone .danger-title {
-  color: var(--color-error-500);
-  border-bottom-color: var(--color-error-500);
-}
-
-.danger-description {
+/* === 完成狀態與刪除帳號 === */
+.redirect-text {
+  margin: var(--space-4) 0;
+  text-align: center;
   color: var(--color-text-muted);
-  font-size: 0.9rem;
-  line-height: 1.6;
-  margin-bottom: 16px;
 }
 
-.delete-form {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-
-.delete-actions {
-  display: flex;
-  gap: 12px;
-  justify-content: flex-end;
-}
-
-/* 響應式設計 */
-@media (max-width: 480px) {
-  .settings-container {
-    padding: var(--space-3);
-  }
-
-  .settings-card {
-    padding: var(--space-8) var(--space-6);
-  }
-
-  .settings-header h1 {
-    font-size: var(--font-size-2xl);
-  }
-
-  .logo-icon,
-  .success-icon {
-    font-size: 3rem;
-  }
-
-  .gender-options {
-    grid-template-columns: 1fr;
-  }
-
-  .age-range {
-    flex-direction: column;
-    gap: var(--space-3);
-  }
-
-  .range-separator {
-    display: none;
-  }
-
-  /* Ensure touch targets on mobile */
-  .btn,
-  .age-input input,
-  select.form-control {
-    min-height: var(--touch-target-min);
-  }
+.delete-description {
+  margin-bottom: var(--space-5);
+  color: var(--color-text-secondary);
 }
 </style>

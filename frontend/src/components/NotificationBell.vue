@@ -3,9 +3,10 @@
   通知鈴鐺組件 - 下拉式通知列表
 
   ========== 實作三種通知類型 ==========
-  1. notification_message - 新訊息通知（顯示訊息圖示）
-  2. notification_match - 新配對通知（顯示愛心圖示）
-  3. notification_liked - 有人喜歡你通知（顯示人物圖示）
+  1. notification_message - 新訊息通知
+  2. notification_match - 新配對通知
+  3. notification_liked - 有人喜歡你通知
+  圖示與色調見 utils/notificationDisplay.js
   ========================================
 -->
 <template>
@@ -21,6 +22,7 @@
         :value="notificationStore.unreadCount"
         :max="99"
         :show="notificationStore.unreadCount > 0"
+        :offset="[-10, 10]"
       >
         <n-button
           text
@@ -45,8 +47,8 @@
         <n-button
           v-if="notificationStore.unreadCount > 0"
           text
+          type="primary"
           size="small"
-          class="mark-all-btn"
           @click="markAllRead"
         >
           全部已讀
@@ -65,16 +67,15 @@
         <div
           v-for="notification in notificationStore.recentNotifications"
           :key="notification.id"
-          class="notification-item"
+          class="list-row"
           :class="{ unread: !notification.read }"
+          role="button"
+          tabindex="0"
           @click="handleNotificationClick(notification)"
+          @keydown.enter="handleNotificationClick(notification)"
         >
           <!-- 通知圖示 -->
-          <div class="notification-icon" :class="getIconClass(notification.type)">
-            <n-icon size="20">
-              <component :is="getNotificationIconComponent(notification.type)" />
-            </n-icon>
-          </div>
+          <NotificationIcon :type="notification.type" />
 
           <!-- 通知內容 -->
           <div class="notification-content">
@@ -90,7 +91,7 @@
 
       <!-- 查看全部連結 -->
       <div class="view-all">
-        <router-link to="/notifications" class="view-all-link" @click="showDropdown = false">
+        <router-link to="/notifications" class="text-link" @click="showDropdown = false">
           查看全部通知
         </router-link>
       </div>
@@ -99,62 +100,18 @@
 </template>
 
 <script setup>
-import { ref, computed } from 'vue'
+import { ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { NPopover, NBadge, NButton, NIcon } from 'naive-ui'
-import {
-  Notifications,
-  NotificationsOff,
-  Heart,
-  ChatbubbleEllipses,
-  PersonAdd
-} from '@vicons/ionicons5'
+import { Notifications, NotificationsOff } from '@vicons/ionicons5'
 import { useNotificationStore, NotificationType } from '@/stores/notification'
+import NotificationIcon from '@/components/ui/NotificationIcon.vue'
 
 const router = useRouter()
 const notificationStore = useNotificationStore()
 
 // State
 const showDropdown = ref(false)
-
-/**
- * 取得通知圖示組件
- * @param {string} type - 通知類型
- * @returns {Component} Vue 組件
- */
-const getNotificationIconComponent = (type) => {
-  switch (type) {
-    case NotificationType.NEW_MESSAGE:
-      // 【通知類型 1】新訊息 - 聊天氣泡圖示
-      return ChatbubbleEllipses
-    case NotificationType.NEW_MATCH:
-      // 【通知類型 2】新配對 - 愛心圖示
-      return Heart
-    case NotificationType.SOMEONE_LIKED_YOU:
-      // 【通知類型 3】有人喜歡你 - 人物圖示
-      return PersonAdd
-    default:
-      return Notifications
-  }
-}
-
-/**
- * 取得圖示樣式類別
- * @param {string} type - 通知類型
- * @returns {string} CSS 類別
- */
-const getIconClass = (type) => {
-  switch (type) {
-    case NotificationType.NEW_MESSAGE:
-      return 'icon-message'
-    case NotificationType.NEW_MATCH:
-      return 'icon-match'
-    case NotificationType.SOMEONE_LIKED_YOU:
-      return 'icon-liked'
-    default:
-      return 'icon-default'
-  }
-}
 
 /**
  * 處理通知點擊
@@ -252,38 +209,34 @@ const formatTime = (timestamp) => {
 
 <style scoped>
 .bell-button {
-  color: var(--color-text-primary);
+  min-width: var(--touch-target-min);
+  min-height: var(--touch-target-min);
+  color: var(--color-text-secondary);
 }
 
 .bell-button:hover {
-  color: var(--color-like-accessible);
+  color: var(--color-primary-700);
 }
 
 .notification-dropdown {
-  width: 320px;
-  max-height: 400px;
-  overflow: hidden;
   display: flex;
   flex-direction: column;
+  width: 320px;
+  max-width: calc(100vw - var(--space-8));
+  margin: calc(-1 * var(--space-2)) calc(-1 * var(--space-3));
 }
 
 .notification-header {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  padding: 12px 16px;
+  padding: var(--space-3) var(--space-4);
   border-bottom: 1px solid var(--color-border-light);
 }
 
 .header-title {
-  font-weight: 600;
-  font-size: 16px;
-  color: var(--color-text-primary);
-}
-
-.mark-all-btn {
-  color: var(--color-like-accessible);
-  font-size: 13px;
+  font-weight: var(--font-weight-bold);
+  font-size: var(--font-size-base);
 }
 
 .notification-list {
@@ -295,66 +248,14 @@ const formatTime = (timestamp) => {
   display: flex;
   flex-direction: column;
   align-items: center;
-  justify-content: center;
-  padding: 40px 20px;
+  gap: var(--space-3);
+  padding: var(--space-10) var(--space-5);
   color: var(--color-text-muted);
-  gap: 12px;
 }
 
-.notification-item {
-  display: flex;
-  align-items: flex-start;
-  padding: 12px 16px;
-  cursor: pointer;
-  transition: background-color 0.2s;
-  position: relative;
-  border-bottom: 1px solid var(--color-background-light);
-}
-
-.notification-item:hover {
-  background-color: var(--color-background-light);
-}
-
-.notification-item.unread {
-  background-color: #fff8f8;
-}
-
-.notification-item.unread:hover {
-  background-color: #fff0f0;
-}
-
-.notification-icon {
-  width: 40px;
-  height: 40px;
-  border-radius: 50%;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  margin-right: 12px;
-  flex-shrink: 0;
-}
-
-/* 【通知類型 1】新訊息 - 藍色背景 */
-.icon-message {
-  background-color: #e3f2fd;
-  color: #1976d2;
-}
-
-/* 【通知類型 2】新配對 - 粉色背景 */
-.icon-match {
-  background-color: #fce4ec;
-  color: #e91e63;
-}
-
-/* 【通知類型 3】有人喜歡你 - 紫色背景 */
-.icon-liked {
-  background-color: #f3e5f5;
-  color: #9c27b0;
-}
-
-.icon-default {
-  background-color: var(--color-background-light);
-  color: var(--color-text-muted);
+.list-row {
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-4);
 }
 
 .notification-content {
@@ -363,54 +264,35 @@ const formatTime = (timestamp) => {
 }
 
 .notification-title {
-  font-weight: 500;
-  font-size: 14px;
-  color: var(--color-text-primary);
-  margin-bottom: 4px;
-  line-height: 1.3;
+  font-weight: var(--font-weight-semibold);
+  font-size: var(--font-size-sm);
 }
 
 .notification-preview {
-  font-size: 13px;
-  color: var(--color-text-muted);
-  margin-bottom: 4px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  font-size: 0.8125rem;
+  color: var(--color-text-muted);
 }
 
 .notification-time {
-  font-size: 12px;
+  font-size: var(--font-size-xs);
   color: var(--color-text-muted);
 }
 
 .unread-dot {
+  flex-shrink: 0;
   width: 8px;
   height: 8px;
-  border-radius: 50%;
-  background-color: var(--color-like);
-  flex-shrink: 0;
-  margin-left: 8px;
-  margin-top: 4px;
+  border-radius: var(--radius-full);
+  background-color: var(--color-primary-600);
 }
 
-/* 查看全部連結 */
 .view-all {
-  padding: 12px 16px;
+  padding: var(--space-3) var(--space-4);
   border-top: 1px solid var(--color-border-light);
   text-align: center;
-}
-
-.view-all-link {
-  color: var(--color-like-accessible);
-  text-decoration: none;
-  font-size: 14px;
-  font-weight: 500;
-  transition: color 0.2s;
-}
-
-.view-all-link:hover {
-  color: var(--color-like-hover);
-  text-decoration: underline;
+  font-size: var(--font-size-sm);
 }
 </style>

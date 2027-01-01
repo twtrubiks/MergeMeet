@@ -1,91 +1,67 @@
 <template>
-  <div class="chat-list-page">
-    <div class="page-header">
-      <!-- 返回主選單按鈕 -->
-      <router-link to="/" class="back-home-btn">
-        <Icon name="home" size="sm" decorative />
-        <span>返回主選單</span>
-      </router-link>
-
-      <h1 class="page-title">訊息</h1>
-
-      <!-- 通知鈴鐺已移至全域 NavBar -->
-      <div class="header-spacer"></div>
-    </div>
-
-    <!-- 載入中 - 使用 Skeleton Loader -->
-    <div v-if="chatStore.loading" class="loading-skeleton">
-      <div class="conversation-list skeleton-list">
-        <SkeletonListItem v-for="i in 5" :key="i" variant="chat" />
-      </div>
-    </div>
-
-    <div v-else class="chat-list-container">
-      <!-- 空狀態 -->
-      <div v-if="chatStore.conversations.length === 0" class="empty-state">
-        <div class="empty-animation">
-          <span class="empty-chat">💬</span>
-        </div>
-        <h2>還沒有對話</h2>
-        <p>開始探索並配對來開啟對話！</p>
-        <AnimatedButton variant="primary" @click="goToDiscovery">
-          <Icon name="search" size="sm" decorative /> 開始探索
-        </AnimatedButton>
-      </div>
-
-      <!-- 對話列表 -->
-      <div v-else class="conversation-list">
-        <div
-          v-for="conversation in chatStore.conversations"
-          :key="conversation.match_id"
-          class="conversation-item"
-          @click="openChat(conversation.match_id)"
-        >
-          <!-- 用戶頭像 -->
-          <n-badge
-            :value="conversation.unread_count"
-            :max="99"
-            :show="conversation.unread_count > 0"
-            class="avatar-badge"
-          >
-            <n-avatar
-              :src="conversation.other_user_avatar_thumb || conversation.other_user_avatar"
-              :fallback-src="defaultAvatar"
-              size="large"
-              round
-              object-fit="cover"
-            />
-          </n-badge>
-
-          <!-- 對話資訊 -->
-          <div class="conversation-info">
-            <div class="conversation-header">
-              <span class="user-name">{{ conversation.other_user_name }}</span>
-              <span v-if="conversation.last_message" class="message-time">
-                {{ formatTime(conversation.last_message.sent_at) }}
-              </span>
-            </div>
-
-            <div class="conversation-preview">
-              <span
-                v-if="conversation.last_message"
-                :class="['last-message', { unread: conversation.unread_count > 0 }]"
-              >
-                {{ getMessagePreview(conversation.last_message) }}
-              </span>
-              <span v-else class="no-message"> 開始聊天吧！ </span>
-            </div>
-          </div>
-
-          <!-- 箭頭圖示 -->
-          <Icon name="chevron-forward" size="sm" decorative class="arrow-icon" />
-        </div>
-      </div>
-    </div>
+  <div class="page">
+    <PageHeader title="訊息" />
 
     <!-- WebSocket 連接狀態 -->
-    <div v-if="!wsStore.isConnected" class="connection-warning">
-      <n-alert type="warning" :show-icon="false" size="small"> 連接已斷開 </n-alert>
+    <InlineAlert v-if="!wsStore.isConnected && !chatStore.loading" tone="warning" class="ws-alert">
+      即時連線已中斷，正在重新連接...
+    </InlineAlert>
+
+    <!-- 載入中 -->
+    <div v-if="chatStore.loading" class="list-card">
+      <SkeletonListItem v-for="i in 5" :key="i" />
+    </div>
+
+    <!-- 空狀態 -->
+    <EmptyState
+      v-else-if="chatStore.conversations.length === 0"
+      icon="chatbubbles"
+      title="還沒有對話"
+      message="開始探索並配對來開啟對話！"
+    >
+      <AnimatedButton @click="goToDiscovery">開始探索</AnimatedButton>
+    </EmptyState>
+
+    <!-- 對話列表 -->
+    <div v-else class="list-card">
+      <div
+        v-for="conversation in chatStore.conversations"
+        :key="conversation.match_id"
+        class="list-row"
+        role="button"
+        tabindex="0"
+        @click="openChat(conversation.match_id)"
+        @keydown.enter="openChat(conversation.match_id)"
+      >
+        <!-- 用戶頭像 -->
+        <n-badge :value="conversation.unread_count" :max="99" :show="conversation.unread_count > 0">
+          <n-avatar
+            :src="conversation.other_user_avatar_thumb || conversation.other_user_avatar"
+            :fallback-src="defaultAvatar"
+            :size="52"
+            round
+            object-fit="cover"
+          />
+        </n-badge>
+
+        <!-- 對話資訊 -->
+        <div class="conversation-info">
+          <div class="conversation-header">
+            <span class="user-name">{{ conversation.other_user_name }}</span>
+            <span v-if="conversation.last_message" class="message-time">
+              {{ formatTime(conversation.last_message.sent_at) }}
+            </span>
+          </div>
+          <p
+            v-if="conversation.last_message"
+            class="last-message"
+            :class="{ unread: conversation.unread_count > 0 }"
+          >
+            {{ getMessagePreview(conversation.last_message) }}
+          </p>
+          <p v-else class="no-message">開始聊天吧！</p>
+        </div>
+      </div>
     </div>
   </div>
 </template>
@@ -93,13 +69,15 @@
 <script setup>
 import { onMounted } from 'vue'
 import { useRouter } from 'vue-router'
-import { NBadge, NAvatar, NAlert, useMessage } from 'naive-ui'
+import { NBadge, NAvatar, useMessage } from 'naive-ui'
 import { useChatStore } from '@/stores/chat'
 import { useUserStore } from '@/stores/user'
 import { useWebSocketStore } from '@/stores/websocket'
 import AnimatedButton from '@/components/ui/AnimatedButton.vue'
+import EmptyState from '@/components/ui/EmptyState.vue'
+import InlineAlert from '@/components/ui/InlineAlert.vue'
+import PageHeader from '@/components/ui/PageHeader.vue'
 import SkeletonListItem from '@/components/ui/SkeletonListItem.vue'
-import Icon from '@/components/ui/Icon.vue'
 import { safeFormatDate } from '@/utils/dateFormat'
 import { logger } from '@/utils/logger'
 
@@ -166,374 +144,49 @@ onMounted(async () => {
 </script>
 
 <style scoped>
-.chat-list-page {
-  min-height: 100vh;
-  background: linear-gradient(135deg, #fff5f5 0%, #ffe5e5 100%);
-}
-
-/* 載入中 - Skeleton */
-.loading-skeleton {
-  padding: var(--space-5);
-}
-
-.skeleton-list {
-  display: flex;
-  flex-direction: column;
-}
-
-/* 返回主選單按鈕 */
-.back-home-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  padding: 10px 20px;
-  background: rgba(255, 255, 255, 0.95);
-  color: var(--color-primary-500);
-  text-decoration: none;
-  border-radius: var(--radius-2xl);
-  font-weight: 600;
-  font-size: 0.95rem;
-  box-shadow: 0 4px 15px rgba(0, 0, 0, 0.1);
-  transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
-  flex-shrink: 0;
-}
-
-.back-home-btn:hover {
-  background: white;
-  transform: translateY(-2px);
-  box-shadow: 0 6px 20px var(--color-primary-alpha-30);
-}
-
-.page-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  padding: 20px;
-  background: white;
-  border-bottom: 2px solid var(--color-border-light);
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.08);
-  gap: 16px;
-  position: sticky;
-  top: 0;
-  z-index: 100;
-}
-
-.page-title {
-  font-size: 1.75rem;
-  font-weight: 800;
-  margin: 0;
-  background: var(--color-primary-gradient);
-  -webkit-background-clip: text;
-  -webkit-text-fill-color: transparent;
-  background-clip: text;
-  flex: 1;
-  text-align: center;
-}
-
-/* 右側佔位符（與左側返回按鈕對稱） */
-.header-spacer {
-  width: 120px;
-  flex-shrink: 0;
-}
-
-.chat-list-container {
-  min-height: calc(100vh - 80px);
-  padding: 20px;
-}
-
-/* 空狀態 */
-.empty-state {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  min-height: 500px;
-  text-align: center;
-  background: white;
-  border-radius: var(--radius-xl);
-  padding: 60px 40px;
-  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.1);
-  animation: fadeIn 0.6s ease;
-}
-
-@keyframes fadeIn {
-  from {
-    opacity: 0;
-    transform: translateY(20px);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
-}
-
-.empty-animation {
-  margin-bottom: 32px;
-}
-
-.empty-chat {
-  display: inline-block;
-  font-size: 6rem;
-  animation: float 3s ease-in-out infinite;
-  filter: drop-shadow(0 8px 16px var(--color-primary-alpha-30));
-}
-
-@keyframes float {
-  0%,
-  100% {
-    transform: translateY(0);
-  }
-  50% {
-    transform: translateY(-20px);
-  }
-}
-
-.empty-state h2 {
-  font-size: 2rem;
-  font-weight: 800;
-  color: var(--color-text-primary);
-  margin: 0 0 16px;
-}
-
-.empty-state p {
-  font-size: 1.1rem;
-  color: var(--color-text-muted);
-  margin: 0 0 32px;
-  font-weight: 500;
-}
-
-.conversation-list {
-  background: white;
-  border-radius: var(--radius-xl);
-  overflow: hidden;
-  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.1);
-}
-
-.conversation-item {
-  display: flex;
-  align-items: center;
-  padding: 18px 24px;
-  gap: 16px;
-  cursor: pointer;
-  border-bottom: 2px solid var(--color-border-light);
-  transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
-  position: relative;
-  overflow: hidden;
-}
-
-.conversation-item::before {
-  content: '';
-  position: absolute;
-  left: 0;
-  top: 0;
-  width: 4px;
-  height: 100%;
-  background: var(--color-primary-gradient);
-  transform: scaleY(0);
-  transition: transform 0.3s ease;
-}
-
-.conversation-item:hover::before {
-  transform: scaleY(1);
-}
-
-.conversation-item:hover {
-  background: linear-gradient(90deg, rgba(225, 29, 72, 0.05), transparent);
-  transform: translateX(4px);
-}
-
-.conversation-item:active {
-  transform: translateX(2px);
-  background: linear-gradient(90deg, rgba(225, 29, 72, 0.08), transparent);
-}
-
-.avatar-badge {
-  flex-shrink: 0;
+.ws-alert {
+  margin-bottom: var(--space-4);
 }
 
 .conversation-info {
   flex: 1;
   min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
 }
 
 .conversation-header {
   display: flex;
+  align-items: baseline;
   justify-content: space-between;
-  align-items: center;
-  gap: 12px;
+  gap: var(--space-3);
 }
 
 .user-name {
-  font-size: 1.05rem;
-  font-weight: 700;
-  color: var(--color-text-primary);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  font-size: var(--font-size-base);
+  font-weight: var(--font-weight-bold);
 }
 
 .message-time {
-  font-size: 0.8rem;
-  color: var(--color-text-muted);
-  white-space: nowrap;
   flex-shrink: 0;
-  font-weight: 600;
-}
-
-.conversation-preview {
-  display: flex;
-  align-items: center;
+  font-size: 0.8125rem;
+  color: var(--color-text-muted);
 }
 
 .last-message {
-  font-size: 0.95rem;
-  color: var(--color-text-muted);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-weight: 500;
+  color: var(--color-text-muted);
 }
 
 .last-message.unread {
   color: var(--color-text-primary);
-  font-weight: 700;
-  background: var(--color-primary-gradient);
-  -webkit-background-clip: text;
-  -webkit-text-fill-color: transparent;
-  background-clip: text;
+  font-weight: var(--font-weight-semibold);
 }
 
 .no-message {
-  font-size: 0.95rem;
-  color: var(--color-text-muted);
-  font-style: italic;
-  font-weight: 500;
-}
-
-.arrow-icon {
-  flex-shrink: 0;
-  color: var(--color-border);
-  transition: all 0.3s ease;
-}
-
-.conversation-item:hover .arrow-icon {
-  color: var(--color-primary-500);
-  transform: translateX(4px);
-}
-
-.connection-warning {
-  position: fixed;
-  top: 90px;
-  left: 50%;
-  transform: translateX(-50%);
-  z-index: 1000;
-  width: 90%;
-  max-width: 450px;
-  animation: slideDown 0.4s ease;
-}
-
-@keyframes slideDown {
-  from {
-    transform: translateX(-50%) translateY(-20px);
-    opacity: 0;
-  }
-  to {
-    transform: translateX(-50%) translateY(0);
-    opacity: 1;
-  }
-}
-
-/* 響應式設計 */
-@media (max-width: 768px) {
-  .page-header {
-    padding: 16px;
-  }
-
-  .page-title {
-    font-size: 1.5rem;
-  }
-
-  .chat-list-container {
-    padding: 16px;
-  }
-
-  .empty-state {
-    padding: 40px 24px;
-    min-height: 400px;
-  }
-
-  .empty-chat {
-    font-size: 5rem;
-  }
-
-  .empty-state h2 {
-    font-size: 1.75rem;
-  }
-
-  .empty-state p {
-    font-size: 1rem;
-  }
-
-  .conversation-item {
-    padding: 16px 18px;
-    gap: 12px;
-  }
-}
-
-@media (max-width: 480px) {
-  .chat-list-page {
-    background: white;
-  }
-
-  .page-header {
-    padding: 12px;
-    border-radius: 0;
-  }
-
-  .page-title {
-    font-size: 1.3rem;
-  }
-
-  .back-home-btn {
-    padding: 8px 14px;
-    font-size: 0.85rem;
-  }
-
-  .chat-list-container {
-    padding: 12px;
-  }
-
-  .empty-state {
-    padding: 32px 20px;
-    border-radius: 16px;
-  }
-
-  .empty-chat {
-    font-size: 4rem;
-  }
-
-  .empty-state h2 {
-    font-size: 1.5rem;
-  }
-
-  .conversation-list {
-    border-radius: 16px;
-  }
-
-  .conversation-item {
-    padding: 14px 16px;
-  }
-
-  .user-name {
-    font-size: 1rem;
-  }
-
-  .last-message,
-  .no-message {
-    font-size: 0.9rem;
-  }
+  color: var(--color-primary-700);
 }
 </style>

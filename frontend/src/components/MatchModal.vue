@@ -1,89 +1,54 @@
 <template>
-  <Teleport to="body">
-    <Transition name="modal">
-      <div
-        v-if="show"
-        class="modal-overlay"
-        role="dialog"
-        aria-modal="true"
-        aria-label="配對成功"
-        @click="handleClose"
-        @keydown.escape="handleClose"
-      >
-        <!-- 慶祝粒子 -->
-        <div class="confetti" aria-hidden="true">
-          <span v-for="i in 20" :key="i" class="particle" :style="particleStyle(i)"></span>
-        </div>
-
-        <div class="modal-container" @click.stop>
-          <div class="modal-content">
-            <!-- MergeMeet 品牌視覺簽名：雙心交疊 -->
-            <div class="brand-hearts" aria-hidden="true">
-              <div class="heart-left">❤</div>
-              <div class="heart-right">❤</div>
-              <div class="merge-spark"></div>
-            </div>
-
-            <!-- 標題 -->
-            <h2 class="modal-title">It's a Match!</h2>
-            <p class="modal-subtitle">太棒了，你們互相喜歡對方</p>
-
-            <!-- 用戶資訊 -->
-            <div v-if="matchedUser" class="user-info">
-              <div class="user-avatar">
-                <img
-                  v-if="matchedUser.photos?.length"
-                  :src="matchedUser.photos[0]"
-                  :alt="matchedUser.display_name"
-                />
-                <div v-else class="avatar-placeholder">
-                  {{ matchedUser.display_name?.[0] }}
-                </div>
-              </div>
-              <h3 class="user-name">{{ matchedUser.display_name }}</h3>
-              <p v-if="matchedUser.age" class="user-age">{{ matchedUser.age }} 歲</p>
-
-              <!-- 共同興趣（後端依瀏覽者計算，無共同興趣則不顯示） -->
-              <div
-                v-if="matchedUser.common_interests && matchedUser.common_interests.length > 0"
-                class="common-interests"
-              >
-                <p class="interests-title">你們都喜歡</p>
-                <div class="interests-tags">
-                  <span
-                    v-for="interest in matchedUser.common_interests.slice(0, 3)"
-                    :key="interest"
-                    class="interest-tag"
-                  >
-                    {{ interest }}
-                  </span>
-                  <span v-if="matchedUser.common_interests.length > 3" class="interest-tag">
-                    +{{ matchedUser.common_interests.length - 3 }}
-                  </span>
-                </div>
-              </div>
-            </div>
-
-            <!-- 操作按鈕 -->
-            <div class="modal-actions">
-              <button class="btn-secondary" aria-label="繼續探索" @click="handleClose">
-                繼續探索
-              </button>
-              <button class="btn-primary" aria-label="開始聊天" @click="goToMatches">
-                開始聊天
-              </button>
-            </div>
-          </div>
-        </div>
+  <BaseModal :show="show" label="配對成功" :width="420" flush @close="handleClose">
+    <template #backdrop>
+      <!-- 慶祝粒子 -->
+      <div class="confetti" aria-hidden="true">
+        <span v-for="i in 20" :key="i" class="particle" :style="particleStyle(i)"></span>
       </div>
-    </Transition>
-  </Teleport>
+    </template>
+
+    <!-- 全站唯一使用大面積濃色的地方：把情緒留給配對成功這一刻 -->
+    <div class="celebration">
+      <div v-if="matchedUser" class="user-avatar">
+        <img
+          v-if="matchedUser.photos?.length"
+          :src="matchedUser.photos[0]"
+          :alt="matchedUser.display_name"
+        />
+        <div v-else class="avatar-placeholder">{{ matchedUser.display_name?.[0] }}</div>
+        <span class="heart-badge" aria-hidden="true"
+          ><Icon name="heart" size="sm" decorative
+        /></span>
+      </div>
+      <h2 class="title">配對成功！</h2>
+      <p v-if="matchedUser" class="subtitle">你和 {{ matchedUser.display_name }} 互相喜歡</p>
+    </div>
+
+    <div class="details">
+      <!-- 共同興趣（後端依瀏覽者計算，無共同興趣則不顯示） -->
+      <div v-if="commonTags.length > 0" class="common-interests">
+        <p>不知道聊什麼？你們都喜歡</p>
+        <InterestTags :tags="commonTags" :more="hiddenCount" />
+      </div>
+
+      <AnimatedButton block @click="goToMatches">開始聊天</AnimatedButton>
+      <AnimatedButton variant="secondary" block @click="handleClose">繼續探索</AnimatedButton>
+    </div>
+  </BaseModal>
 </template>
 
 <script setup>
+import { computed } from 'vue'
 import { useRouter } from 'vue-router'
+import AnimatedButton from '@/components/ui/AnimatedButton.vue'
+import BaseModal from '@/components/ui/BaseModal.vue'
+import Icon from '@/components/ui/Icon.vue'
+import InterestTags from '@/components/ui/InterestTags.vue'
 
-defineProps({
+// 彈窗最多顯示的共同興趣數
+const MAX_COMMON_INTERESTS = 3
+
+const props = defineProps({
   show: {
     type: Boolean,
     required: true
@@ -96,6 +61,12 @@ defineProps({
 
 const emit = defineEmits(['close'])
 const router = useRouter()
+
+const commonInterests = computed(() => props.matchedUser?.common_interests || [])
+const commonTags = computed(() =>
+  commonInterests.value.slice(0, MAX_COMMON_INTERESTS).map((name) => ({ name, common: true }))
+)
+const hiddenCount = computed(() => commonInterests.value.length - MAX_COMMON_INTERESTS)
 
 const handleClose = () => {
   emit('close')
@@ -110,7 +81,7 @@ const goToMatches = () => {
  * 為每個慶祝粒子生成隨機樣式
  */
 const particleStyle = (i) => {
-  const hue = (i * 18) % 360
+  const hue = 330 + ((i * 11) % 70) // 粉紅到橘色之間
   const left = Math.random() * 100
   const delay = Math.random() * 0.6
   const duration = 1.5 + Math.random() * 1
@@ -126,19 +97,6 @@ const particleStyle = (i) => {
 </script>
 
 <style scoped>
-/* Modal 覆蓋層 */
-.modal-overlay {
-  position: fixed;
-  inset: 0;
-  background-color: rgba(0, 0, 0, 0.75);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  z-index: var(--z-modal);
-  padding: var(--space-5);
-  overflow: hidden;
-}
-
 /* 慶祝粒子 */
 .confetti {
   position: absolute;
@@ -149,14 +107,14 @@ const particleStyle = (i) => {
 
 .particle {
   position: absolute;
-  top: -10px;
+  top: -12px;
   left: var(--left);
   width: var(--size);
   height: var(--size);
   border-radius: 2px;
-  background: hsl(var(--hue), 80%, 65%);
-  animation: confetti-fall var(--duration) var(--delay) ease-out forwards;
+  background: hsl(var(--hue), 90%, 68%);
   opacity: 0;
+  animation: confetti-fall var(--duration) var(--delay) ease-out forwards;
 }
 
 @keyframes confetti-fall {
@@ -170,161 +128,62 @@ const particleStyle = (i) => {
   }
 }
 
-/* Modal 容器 */
-.modal-container {
-  background: var(--color-surface);
-  border-radius: var(--radius-xl);
-  max-width: min(440px, calc(100vw - 40px));
-  width: 100%;
-  box-shadow: var(--shadow-xl);
-  animation: modal-enter 0.5s var(--easing-out);
-  position: relative;
-  z-index: 1;
-}
-
-@keyframes modal-enter {
-  0% {
-    transform: scale(0.8) translateY(30px);
-    opacity: 0;
-  }
-  60% {
-    transform: scale(1.02);
-    opacity: 1;
-  }
-  100% {
-    transform: scale(1) translateY(0);
-  }
-}
-
-/* Modal 內容 */
-.modal-content {
-  padding: var(--space-10) var(--space-8) var(--space-8);
+.celebration {
+  padding: var(--space-10) var(--space-6) var(--space-6);
+  background: linear-gradient(150deg, #c2410c 0%, #e11d48 55%, #be185d 100%);
+  color: #fff;
   text-align: center;
 }
 
-/* ========================================
-   品牌視覺簽名：雙心交疊 (MergeMeet)
-   兩顆心從左右滑入、交疊、產生火花
-   ======================================== */
-.brand-hearts {
+.user-avatar {
   position: relative;
-  height: 80px;
-  margin-bottom: var(--space-6);
+  width: 112px;
+  height: 112px;
+  margin: 0 auto var(--space-5);
+  animation: avatar-pop 0.45s 0.1s var(--easing-out) both;
+}
+
+.user-avatar img,
+.avatar-placeholder {
+  width: 100%;
+  height: 100%;
+  border: 4px solid #fff;
+  border-radius: var(--radius-full);
+  object-fit: cover;
+}
+
+.avatar-placeholder {
   display: flex;
   align-items: center;
   justify-content: center;
+  background: var(--color-primary-100);
+  color: var(--color-primary-700);
+  font-size: var(--font-size-5xl);
+  font-weight: var(--font-weight-bold);
 }
 
-.heart-left,
-.heart-right {
-  font-size: 48px;
+.heart-badge {
   position: absolute;
-  animation-fill-mode: forwards;
-  filter: drop-shadow(0 4px 12px var(--color-like-alpha-40));
-}
-
-.heart-left {
-  color: var(--color-like);
-  animation: merge-left 0.8s var(--easing-out) forwards;
-}
-
-.heart-right {
-  color: var(--color-primary-400);
-  animation: merge-right 0.8s var(--easing-out) forwards;
-}
-
-@keyframes merge-left {
-  0% {
-    transform: translateX(-60px) rotate(-20deg) scale(0.6);
-    opacity: 0;
-  }
-  60% {
-    opacity: 1;
-  }
-  100% {
-    transform: translateX(-12px) rotate(-8deg) scale(1);
-    opacity: 1;
-  }
-}
-
-@keyframes merge-right {
-  0% {
-    transform: translateX(60px) rotate(20deg) scale(0.6);
-    opacity: 0;
-  }
-  60% {
-    opacity: 1;
-  }
-  100% {
-    transform: translateX(12px) rotate(8deg) scale(1);
-    opacity: 1;
-  }
-}
-
-/* 交疊時的火花效果 */
-.merge-spark {
-  position: absolute;
-  width: 24px;
-  height: 24px;
+  right: -2px;
+  bottom: -2px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
   border-radius: var(--radius-full);
-  background: radial-gradient(circle, rgba(255, 255, 255, 0.9) 0%, transparent 70%);
-  animation: spark 0.6s 0.6s ease-out forwards;
-  opacity: 0;
-}
-
-@keyframes spark {
-  0% {
-    transform: scale(0);
-    opacity: 0;
-  }
-  40% {
-    transform: scale(3);
-    opacity: 1;
-  }
-  100% {
-    transform: scale(5);
-    opacity: 0;
-  }
-}
-
-/* 標題 */
-.modal-title {
-  font-size: var(--font-size-3xl);
-  font-weight: var(--font-weight-extrabold);
+  background: #fff;
   color: var(--color-like);
-  margin: 0 0 var(--space-2);
-  letter-spacing: -0.5px;
-}
-
-.modal-subtitle {
-  font-size: var(--font-size-base);
-  color: var(--color-text-muted);
-  margin: 0 0 var(--space-8);
-}
-
-/* 用戶資訊 */
-.user-info {
-  margin-bottom: var(--space-8);
-}
-
-.user-avatar {
-  width: 110px;
-  height: 110px;
-  margin: 0 auto var(--space-4);
-  border-radius: var(--radius-full);
-  overflow: hidden;
-  border: 4px solid var(--color-like);
-  box-shadow: 0 4px 20px var(--color-like-alpha-20);
-  animation: avatar-pop 0.4s 0.8s var(--easing-out) both;
+  animation: heart-beat 1.2s 0.6s ease-in-out 2;
 }
 
 @keyframes avatar-pop {
   0% {
-    transform: scale(0);
+    transform: scale(0.6);
     opacity: 0;
   }
   70% {
-    transform: scale(1.08);
+    transform: scale(1.06);
   }
   100% {
     transform: scale(1);
@@ -332,185 +191,48 @@ const particleStyle = (i) => {
   }
 }
 
-.user-avatar img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-}
-
-.avatar-placeholder {
-  width: 100%;
-  height: 100%;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background: var(--color-like-gradient);
-  color: white;
-  font-size: var(--font-size-5xl);
-  font-weight: var(--font-weight-bold);
-}
-
-.user-name {
-  font-size: var(--font-size-2xl);
-  font-weight: var(--font-weight-semibold);
-  color: var(--color-text-primary);
-  margin: 0 0 var(--space-1);
-  animation: text-fade 0.4s 1s ease both;
-}
-
-.user-age {
-  font-size: var(--font-size-base);
-  color: var(--color-text-muted);
-  margin: 0 0 var(--space-5);
-  animation: text-fade 0.4s 1.1s ease both;
-}
-
-@keyframes text-fade {
-  from {
-    opacity: 0;
-    transform: translateY(8px);
+@keyframes heart-beat {
+  0%,
+  40%,
+  100% {
+    transform: scale(1);
   }
-  to {
-    opacity: 1;
-    transform: translateY(0);
+  20% {
+    transform: scale(1.18);
   }
 }
 
-/* 共同興趣 */
-.common-interests {
-  margin-top: var(--space-5);
-  padding-top: var(--space-5);
-  border-top: 1px solid var(--color-border-light);
-  animation: text-fade 0.4s 1.2s ease both;
+.title {
+  font-size: var(--font-size-3xl);
+  font-weight: var(--font-weight-extrabold);
 }
 
-.interests-title {
-  font-size: var(--font-size-sm);
-  color: var(--color-text-muted);
-  margin: 0 0 var(--space-3);
+.subtitle {
+  margin-top: var(--space-1);
+  font-size: var(--font-size-lg);
 }
 
-.interests-tags {
+.details {
   display: flex;
-  gap: var(--space-2);
-  justify-content: center;
-  flex-wrap: wrap;
-}
-
-.interest-tag {
-  display: inline-block;
-  padding: var(--space-2) var(--space-4);
-  background: var(--color-like-alpha-10);
-  color: var(--color-like-accessible);
-  border-radius: var(--radius-xl);
-  font-size: var(--font-size-sm);
-  font-weight: var(--font-weight-medium);
-}
-
-/* 操作按鈕 */
-.modal-actions {
-  display: flex;
+  flex-direction: column;
   gap: var(--space-3);
-  animation: text-fade 0.4s 1.3s ease both;
+  padding: var(--space-6);
 }
 
-.modal-actions button {
-  flex: 1;
-  padding: var(--space-4) var(--space-5);
-  border: none;
-  border-radius: var(--radius-md);
-  font-size: var(--font-size-base);
-  font-weight: var(--font-weight-semibold);
-  cursor: pointer;
-  transition: all var(--duration-slow) var(--easing-default);
-  min-height: var(--touch-target-min);
+.common-interests {
+  margin-bottom: var(--space-3);
+  text-align: center;
+  color: var(--color-text-secondary);
 }
 
-.btn-primary {
-  background: var(--color-like-gradient);
-  color: white;
+.common-interests :deep(.interest-tags) {
+  justify-content: center;
+  margin-top: var(--space-3);
 }
 
-.btn-primary:hover {
-  transform: translateY(-2px);
-  box-shadow: 0 6px 20px var(--color-like-alpha-40);
-}
-
-.btn-secondary {
-  background: var(--color-background-light);
-  color: var(--color-text-muted);
-}
-
-.btn-secondary:hover {
-  background: var(--color-border);
-}
-
-.modal-actions button:focus-visible {
-  outline: 3px solid var(--color-primary-600);
-  outline-offset: 2px;
-}
-
-/* Modal 過渡效果 */
-.modal-enter-active,
-.modal-leave-active {
-  transition: opacity 0.3s ease;
-}
-
-.modal-enter-from,
-.modal-leave-to {
-  opacity: 0;
-}
-
-/* 響應式設計 */
-@media (max-width: 768px) {
-  .modal-content {
-    padding: var(--space-8) var(--space-5) var(--space-5);
-  }
-
-  .modal-title {
-    font-size: var(--font-size-2xl);
-  }
-
-  .user-avatar {
-    width: 90px;
-    height: 90px;
-  }
-
-  .user-name {
-    font-size: var(--font-size-xl);
-  }
-
-  .modal-actions {
-    flex-direction: column;
-  }
-
-  .heart-left,
-  .heart-right {
-    font-size: 40px;
-  }
-}
-
-/* 無障礙：減少動態效果 */
 @media (prefers-reduced-motion: reduce) {
   .particle {
-    animation: none;
     display: none;
-  }
-
-  .heart-left,
-  .heart-right,
-  .merge-spark,
-  .user-avatar,
-  .user-name,
-  .user-age,
-  .common-interests,
-  .modal-actions {
-    animation: none;
-    opacity: 1;
-  }
-
-  .modal-container {
-    animation: none;
   }
 }
 </style>

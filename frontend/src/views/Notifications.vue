@@ -1,79 +1,73 @@
 <template>
-  <div class="notifications-page">
-    <div class="container">
-      <!-- 返回按鈕 -->
-      <router-link to="/" class="back-btn">
-        <span class="btn-icon">←</span>
-        <span class="btn-text">返回</span>
-      </router-link>
+  <div class="page">
+    <PageHeader title="通知">
+      <template v-if="notificationStore.unreadCount > 0" #actions>
+        <AnimatedButton
+          variant="secondary"
+          size="sm"
+          :loading="markingAllRead"
+          @click="handleMarkAllRead"
+        >
+          全部標記已讀
+        </AnimatedButton>
+      </template>
+    </PageHeader>
 
-      <h1 class="page-title">通知中心</h1>
+    <!-- 載入中 -->
+    <div v-if="loading && notifications.length === 0" class="list-card">
+      <SkeletonListItem v-for="i in 5" :key="i" />
+    </div>
 
-      <!-- 操作欄 -->
-      <div v-if="notificationStore.unreadCount > 0" class="action-bar">
-        <button class="mark-all-btn" :disabled="markingAllRead" @click="handleMarkAllRead">
-          {{ markingAllRead ? '處理中...' : '全部標記已讀' }}
-        </button>
-      </div>
+    <!-- 空狀態 -->
+    <EmptyState
+      v-else-if="notifications.length === 0"
+      icon="bell"
+      title="暫無通知"
+      message="新訊息和新配對會出現在這裡"
+    />
 
-      <!-- 載入中 -->
-      <div v-if="loading && notifications.length === 0" class="loading-state">
-        <div class="spinner"></div>
-        <p>載入中...</p>
-      </div>
-
-      <!-- 空狀態 -->
-      <div v-else-if="notifications.length === 0" class="empty-state">
-        <div class="empty-icon">🔔</div>
-        <h2>暫無通知</h2>
-        <p>當有新消息時，會在這裡顯示</p>
-      </div>
-
-      <!-- 通知列表 -->
-      <div v-else class="notification-list">
+    <!-- 通知列表 -->
+    <template v-else>
+      <div class="list-card">
         <div
           v-for="notification in notifications"
           :key="notification.id"
-          class="notification-item"
+          class="list-row"
           :class="{ unread: !notification.read }"
+          role="button"
+          tabindex="0"
           @click="handleNotificationClick(notification)"
+          @keydown.enter.self="handleNotificationClick(notification)"
         >
-          <!-- 通知圖示 -->
-          <div class="notification-icon" :class="getIconClass(notification.type)">
-            {{ getIconEmoji(notification.type) }}
-          </div>
+          <NotificationIcon :type="notification.type" />
 
-          <!-- 通知內容 -->
           <div class="notification-content">
-            <div class="notification-title">{{ notification.title }}</div>
-            <div class="notification-body">{{ notification.content }}</div>
-            <div class="notification-time">{{ formatTime(notification.createdAt) }}</div>
+            <p class="notification-title">
+              {{ notification.title }}
+              <span v-if="!notification.read" class="sr-only">（未讀）</span>
+            </p>
+            <p class="notification-body">{{ notification.content }}</p>
+            <p class="notification-time">{{ formatTime(notification.createdAt) }}</p>
           </div>
 
-          <!-- 操作按鈕 -->
-          <div class="notification-actions">
-            <button
-              class="delete-btn"
-              title="刪除"
-              aria-label="刪除此通知"
-              @click.stop="handleDelete(notification.id)"
-            >
-              <Icon name="trash" size="sm" decorative />
-            </button>
-          </div>
-
-          <!-- 未讀指示點 -->
-          <div v-if="!notification.read" class="unread-dot"></div>
-        </div>
-
-        <!-- 載入更多 -->
-        <div v-if="hasMore" class="load-more">
-          <button class="load-more-btn" :disabled="loadingMore" @click="loadMore">
-            {{ loadingMore ? '載入中...' : '載入更多' }}
+          <button
+            class="icon-btn"
+            title="刪除"
+            aria-label="刪除此通知"
+            @click.stop="handleDelete(notification.id)"
+          >
+            <Icon name="trash" size="sm" decorative />
           </button>
         </div>
       </div>
-    </div>
+
+      <!-- 載入更多 -->
+      <div v-if="hasMore" class="load-more">
+        <AnimatedButton variant="secondary" :loading="loadingMore" @click="loadMore">
+          載入更多
+        </AnimatedButton>
+      </div>
+    </template>
   </div>
 </template>
 
@@ -82,7 +76,12 @@ import { ref, computed, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { useNotificationStore, NotificationType } from '@/stores/notification'
 import { logger } from '@/utils/logger'
+import AnimatedButton from '@/components/ui/AnimatedButton.vue'
+import EmptyState from '@/components/ui/EmptyState.vue'
 import Icon from '@/components/ui/Icon.vue'
+import NotificationIcon from '@/components/ui/NotificationIcon.vue'
+import PageHeader from '@/components/ui/PageHeader.vue'
+import SkeletonListItem from '@/components/ui/SkeletonListItem.vue'
 
 const router = useRouter()
 const notificationStore = useNotificationStore()
@@ -98,40 +97,6 @@ const totalCount = ref(0)
 
 // Computed
 const notifications = computed(() => notificationStore.notifications)
-
-/**
- * 取得通知圖示 emoji
- * @param {string} type - 通知類型
- */
-const getIconEmoji = (type) => {
-  switch (type) {
-    case NotificationType.NEW_MESSAGE:
-      return '💬'
-    case NotificationType.NEW_MATCH:
-      return '💕'
-    case NotificationType.SOMEONE_LIKED_YOU:
-      return '👤'
-    default:
-      return '🔔'
-  }
-}
-
-/**
- * 取得圖示樣式類別
- * @param {string} type - 通知類型
- */
-const getIconClass = (type) => {
-  switch (type) {
-    case NotificationType.NEW_MESSAGE:
-      return 'icon-message'
-    case NotificationType.NEW_MATCH:
-      return 'icon-match'
-    case NotificationType.SOMEONE_LIKED_YOU:
-      return 'icon-liked'
-    default:
-      return 'icon-default'
-  }
-}
 
 /**
  * 格式化時間
@@ -273,305 +238,28 @@ onMounted(() => {
 </script>
 
 <style scoped>
-.notifications-page {
-  min-height: 100vh;
-  background: linear-gradient(135deg, #fff5f5 0%, #ffe5e5 100%);
-  padding: 20px;
-}
-
-.container {
-  max-width: 600px;
-  margin: 0 auto;
-}
-
-/* 返回按鈕 */
-.back-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  padding: 10px 20px;
-  background: rgba(255, 255, 255, 0.95);
-  color: var(--color-like-accessible);
-  text-decoration: none;
-  border-radius: var(--radius-2xl);
-  font-weight: 600;
-  font-size: 0.95rem;
-  box-shadow: 0 4px 15px rgba(0, 0, 0, 0.1);
-  transition: all 0.3s ease;
-  margin-bottom: 15px;
-}
-
-.back-btn:hover {
-  background: white;
-  transform: translateY(-2px);
-  box-shadow: 0 6px 20px rgba(255, 107, 107, 0.3);
-}
-
-.back-btn .btn-icon {
-  font-size: 1.2rem;
-}
-
-.page-title {
-  text-align: center;
-  font-size: var(--font-size-4xl);
-  font-weight: 700;
-  color: var(--color-text-primary);
-  margin-bottom: 20px;
-}
-
-/* 操作欄 */
-.action-bar {
-  display: flex;
-  justify-content: flex-end;
-  margin-bottom: 20px;
-}
-
-.mark-all-btn {
-  padding: 10px 20px;
-  background: var(--color-like);
-  color: white;
-  border: none;
-  border-radius: var(--radius-xl);
-  font-size: var(--font-size-sm);
-  font-weight: 600;
-  cursor: pointer;
-  transition: all 0.3s ease;
-}
-
-.mark-all-btn:hover:not(:disabled) {
-  background: var(--color-like-hover);
-  transform: translateY(-2px);
-}
-
-.mark-all-btn:disabled {
-  opacity: 0.6;
-  cursor: not-allowed;
-}
-
-/* 載入狀態 */
-.loading-state {
-  text-align: center;
-  padding: 60px 20px;
-}
-
-.spinner {
-  width: 40px;
-  height: 40px;
-  border: 4px solid var(--color-border-light);
-  border-top: 4px solid var(--color-like);
-  border-radius: 50%;
-  animation: spin 1s linear infinite;
-  margin: 0 auto 16px;
-}
-
-@keyframes spin {
-  0% {
-    transform: rotate(0deg);
-  }
-  100% {
-    transform: rotate(360deg);
-  }
-}
-
-/* 空狀態 */
-.empty-state {
-  text-align: center;
-  padding: 60px 20px;
-  background: white;
-  border-radius: var(--radius-xl);
-  box-shadow: 0 4px 15px rgba(0, 0, 0, 0.1);
-}
-
-.empty-icon {
-  font-size: 64px;
-  margin-bottom: 16px;
-}
-
-.empty-state h2 {
-  font-size: var(--font-size-xl);
-  color: var(--color-text-primary);
-  margin: 0 0 8px;
-}
-
-.empty-state p {
-  font-size: var(--font-size-sm);
-  color: var(--color-text-muted);
-  margin: 0;
-}
-
-/* 通知列表 */
-.notification-list {
-  background: white;
-  border-radius: var(--radius-xl);
-  box-shadow: 0 4px 15px rgba(0, 0, 0, 0.1);
-  overflow: hidden;
-}
-
-.notification-item {
-  display: flex;
-  align-items: flex-start;
-  padding: 16px 20px;
-  cursor: pointer;
-  transition: background-color 0.2s;
-  position: relative;
-  border-bottom: 1px solid var(--color-background-light);
-}
-
-.notification-item:last-child {
-  border-bottom: none;
-}
-
-.notification-item:hover {
-  background-color: var(--color-background-light);
-}
-
-.notification-item.unread {
-  background-color: #fff8f8;
-}
-
-.notification-item.unread:hover {
-  background-color: #fff0f0;
-}
-
-/* 通知圖示 */
-.notification-icon {
-  width: 48px;
-  height: 48px;
-  border-radius: 50%;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  margin-right: 16px;
-  flex-shrink: 0;
-  font-size: var(--font-size-2xl);
-}
-
-.icon-message {
-  background-color: #e3f2fd;
-}
-
-.icon-match {
-  background-color: #fce4ec;
-}
-
-.icon-liked {
-  background-color: #f3e5f5;
-}
-
-.icon-default {
-  background-color: var(--color-background-light);
-}
-
-/* 通知內容 */
 .notification-content {
   flex: 1;
   min-width: 0;
 }
 
 .notification-title {
-  font-weight: 600;
-  font-size: var(--font-size-base);
-  color: var(--color-text-primary);
-  margin-bottom: 4px;
+  font-weight: var(--font-weight-bold);
 }
 
 .notification-body {
-  font-size: var(--font-size-sm);
-  color: var(--color-text-muted);
-  margin-bottom: 6px;
-  line-height: 1.4;
+  color: var(--color-text-secondary);
+  overflow-wrap: anywhere;
 }
 
 .notification-time {
-  font-size: var(--font-size-xs);
+  margin-top: 2px;
+  font-size: 0.8125rem;
   color: var(--color-text-muted);
 }
 
-/* 操作按鈕 */
-.notification-actions {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-left: 12px;
-}
-
-.delete-btn {
-  width: var(--touch-target-min, 44px);
-  height: var(--touch-target-min, 44px);
-  border: none;
-  border-radius: 50%;
-  background: transparent;
-  cursor: pointer;
-  font-size: var(--font-size-base);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  transition: background-color 0.2s;
-}
-
-.delete-btn:hover {
-  background-color: #ffebee;
-}
-
-/* 未讀指示點 */
-.unread-dot {
-  position: absolute;
-  top: 20px;
-  right: 16px;
-  width: 10px;
-  height: 10px;
-  border-radius: 50%;
-  background-color: var(--color-like);
-}
-
-/* 載入更多 */
 .load-more {
-  padding: 16px;
+  margin-top: var(--space-5);
   text-align: center;
-  border-top: 1px solid var(--color-background-light);
-}
-
-.load-more-btn {
-  padding: 10px 30px;
-  background: transparent;
-  color: var(--color-like-accessible);
-  border: 2px solid var(--color-like-accessible);
-  border-radius: var(--radius-xl);
-  font-size: var(--font-size-sm);
-  font-weight: 600;
-  cursor: pointer;
-  transition: all 0.3s ease;
-}
-
-.load-more-btn:hover:not(:disabled) {
-  background: var(--color-like-accessible);
-  color: white;
-}
-
-.load-more-btn:disabled {
-  opacity: 0.6;
-  cursor: not-allowed;
-}
-
-/* 響應式設計 */
-@media (max-width: 768px) {
-  .notification-item {
-    padding: 12px 16px;
-  }
-
-  .notification-icon {
-    width: var(--touch-target-min);
-    height: var(--touch-target-min);
-    font-size: 20px;
-    margin-right: 12px;
-  }
-
-  .notification-title {
-    font-size: 14px;
-  }
-
-  .notification-body {
-    font-size: 13px;
-  }
 }
 </style>

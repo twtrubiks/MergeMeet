@@ -24,7 +24,7 @@
 |------|------|
 | **版本** | 1.0.0 MVP |
 | **開發進度** | ✅ Week 1-6 已完成 |
-| **代碼規模** | 純程式碼約 42,825 行（後端 7,775 + 前端 18,998 + 測試 16,052），含空行和註釋共 60,849 行 |
+| **代碼規模** | 純程式碼約 36,795 行（後端 7,775 + 前端 12,871 + 測試 16,149），含空行和註釋共 53,571 行 |
 
 ### 技術棧
 
@@ -42,29 +42,38 @@
 
 ## 📸 畫面截圖
 
-配對頁面
+> 畫面中的人物都是示範資料，頭像由程式產生。用下方的 [Docker 體驗版](#方式一docker-體驗版只需要-docker) 就能看到一樣的內容。
 
-![](./docs/screenshots/02-discovery-swipe.png)
+**探索**：一次認識一個人，先看共同興趣與自介，再決定要不要喜歡
 
-帳號設定
+![探索頁：候選人的照片、契合度、共同興趣與自介，底部是收回、跳過、喜歡按鈕](./docs/screenshots/discovery.png)
 
-![](./docs/screenshots/03-settings-preferences.png)
+<table>
+  <tr>
+    <td width="50%"><b>誰喜歡我</b>：免費查看，回喜歡就立即配對</td>
+    <td width="50%"><b>配對成功</b>：用共同興趣當開場話題</td>
+  </tr>
+  <tr>
+    <td><img src="./docs/screenshots/likes-you.png" alt="誰喜歡我頁面：四張人物卡，標示共同興趣，可直接喜歡或跳過"></td>
+    <td><img src="./docs/screenshots/match.png" alt="配對成功彈窗：顯示雙方共同興趣，可開始聊天或繼續探索"></td>
+  </tr>
+  <tr>
+    <td><b>即時聊天</b>：WebSocket、圖片訊息、已讀回條</td>
+    <td><b>管理後台</b>：系統統計、舉報、內容與照片審核</td>
+  </tr>
+  <tr>
+    <td><img src="./docs/screenshots/chat.png" alt="聊天室：雙方訊息、時間與已讀狀態"></td>
+    <td><img src="./docs/screenshots/admin-dashboard.png" alt="管理後台儀表板：用戶、配對、訊息統計與待處理舉報"></td>
+  </tr>
+</table>
 
-配對列表
+**手機版**
 
-![](./docs/screenshots/04-matches-list.png)
-
-誰喜歡我
-
-![](./docs/screenshots/07-likes-you.png)
-
-聊天與通知
-
-![](./docs/screenshots/05-chat-notifications.png)
-
-管理後台
-
-![](./docs/screenshots/06-admin-dashboard.png)
+<p>
+  <img src="./docs/screenshots/mobile-discovery.png" alt="手機版探索頁" width="32%">
+  <img src="./docs/screenshots/mobile-match.png" alt="手機版配對成功彈窗" width="32%">
+  <img src="./docs/screenshots/mobile-chat.png" alt="手機版聊天室" width="32%">
+</p>
 
 ## 🚀 快速開始
 
@@ -172,7 +181,7 @@ cd frontend && npm run test          # 前端測試
 ```
 
 - 後端測試: 887 個（覆蓋率約 68%，目標 >80%）
-- 前端測試: 184 個（Vitest）
+- 前端測試: 191 個（Vitest）
 
 ## 📊 專案結構
 
@@ -260,7 +269,7 @@ cd frontend && npx prettier --write src/  # 前端 format
 |------|------|
 | **認證系統** | 註冊、登入、Email 驗證、密碼重置、JWT Token |
 | **個人檔案** | 資料管理、照片上傳（6張）、興趣標籤、地理位置 |
-| **探索配對** | Tinder 風格卡片、按鈕與鍵盤快捷鍵操作、5 維度配對演算法、誰喜歡我、撤銷跳過、空池一鍵放寬 |
+| **探索配對** | 一次認識一個人的檔案式瀏覽、標示共同興趣、按鈕與鍵盤快捷鍵操作、5 維度配對演算法、誰喜歡我、撤銷跳過、空池一鍵放寬 |
 | **即時聊天** | WebSocket、圖片訊息、已讀回條、打字指示器 |
 | **安全功能** | 封鎖、舉報、內容審核、信任分數系統 |
 | **管理後台** | 統計儀表板、舉報管理、用戶管理 |

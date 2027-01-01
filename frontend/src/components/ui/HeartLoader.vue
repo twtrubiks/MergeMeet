@@ -27,19 +27,6 @@ defineProps({
 </script>
 
 <style scoped>
-/* Screen Reader Only - 僅對螢幕閱讀器可見 */
-.sr-only {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  padding: 0;
-  margin: -1px;
-  overflow: hidden;
-  clip: rect(0, 0, 0, 0);
-  white-space: nowrap;
-  border-width: 0;
-}
-
 .heart-loader-container {
   display: flex;
   flex-direction: column;
@@ -69,7 +56,7 @@ defineProps({
   position: absolute;
   width: 20px;
   height: 20px;
-  background: linear-gradient(135deg, #ff6b6b, #ff8e53);
+  background: var(--color-primary-500);
   border-radius: 50%;
 }
 
@@ -108,19 +95,6 @@ defineProps({
 }
 
 .loader-text {
-  font-size: 1rem;
   color: var(--color-text-muted);
-  font-weight: 500;
-  animation: fadeInOut 1.5s infinite;
-}
-
-@keyframes fadeInOut {
-  0%,
-  100% {
-    opacity: 0.5;
-  }
-  50% {
-    opacity: 1;
-  }
 }
 </style>

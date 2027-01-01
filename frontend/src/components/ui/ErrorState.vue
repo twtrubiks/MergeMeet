@@ -32,7 +32,7 @@
 
     <!-- 操作按鈕 -->
     <div v-if="showRetry" class="error-actions">
-      <AnimatedButton :variant="buttonVariant" @click="$emit('retry')">
+      <AnimatedButton @click="$emit('retry')">
         <Icon name="refresh" size="sm" decorative />
         {{ retryText }}
       </AnimatedButton>
@@ -111,16 +111,6 @@ const iconComponent = computed(() => {
   }
   return icons[props.variant]
 })
-
-// 根據變體選擇按鈕樣式
-const buttonVariant = computed(() => {
-  const variants = {
-    error: 'danger',
-    warning: 'secondary',
-    info: 'primary'
-  }
-  return variants[props.variant]
-})
 </script>
 
 <style scoped>
@@ -128,95 +118,43 @@ const buttonVariant = computed(() => {
   display: flex;
   flex-direction: column;
   align-items: center;
-  justify-content: center;
   text-align: center;
-  padding: var(--space-12) var(--space-6);
-  min-height: 300px;
-  animation: fadeIn 0.4s var(--easing-out);
+  padding: var(--space-12) var(--space-5);
 }
 
-@keyframes fadeIn {
-  from {
-    opacity: 0;
-    transform: translateY(10px);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
-}
-
-/* 圖標 */
 .error-icon {
-  margin-bottom: var(--space-5);
-  animation: pulse 2s ease-in-out infinite;
+  margin-bottom: var(--space-4);
+  line-height: 1;
 }
 
-@keyframes pulse {
-  0%,
-  100% {
-    transform: scale(1);
-    opacity: 1;
-  }
-  50% {
-    transform: scale(1.05);
-    opacity: 0.9;
-  }
-}
-
-/* 變體顏色 */
 .error-state.error .error-icon {
-  color: var(--color-error-500);
+  color: var(--color-danger);
 }
 
 .error-state.warning .error-icon {
-  color: var(--color-warning-500);
+  color: var(--color-warning-dot);
 }
 
 .error-state.info .error-icon {
-  color: var(--color-primary-500);
+  color: var(--color-primary-600);
 }
 
-/* 標題 */
 .error-title {
   font-size: var(--font-size-xl);
   font-weight: var(--font-weight-bold);
-  color: var(--color-text-primary);
-  margin: 0 0 var(--space-3);
+  margin-bottom: var(--space-2);
 }
 
-/* 訊息 */
 .error-message {
-  font-size: var(--font-size-base);
-  color: var(--color-text-secondary);
-  margin: 0 0 var(--space-6);
-  max-width: 400px;
-  line-height: var(--line-height-relaxed);
+  max-width: 40ch;
+  color: var(--color-text-muted);
 }
 
-/* 操作按鈕 */
 .error-actions {
   display: flex;
-  gap: var(--space-4);
   flex-wrap: wrap;
   justify-content: center;
+  gap: var(--space-3);
+  margin-top: var(--space-6);
 }
-
-/* 響應式 */
-@media (max-width: 480px) {
-  .error-state {
-    padding: var(--space-8) var(--space-4);
-    min-height: 250px;
-  }
-
-  .error-title {
-    font-size: var(--font-size-lg);
-  }
-
-  .error-message {
-    font-size: var(--font-size-sm);
-  }
-}
-
-/* prefers-reduced-motion 由 tokens.css 全域處理 */
 </style>

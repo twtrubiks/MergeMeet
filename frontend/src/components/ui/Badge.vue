@@ -25,66 +25,57 @@ defineProps({
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  border-radius: 12px;
-  font-weight: 600;
-  line-height: 1;
+  gap: var(--space-1);
+  border: 1px solid transparent;
+  border-radius: var(--radius-full);
+  font-weight: var(--font-weight-semibold);
+  line-height: 1.4;
   white-space: nowrap;
-  transition: all 0.2s ease;
 }
 
-/* Sizes */
 .badge.small {
-  padding: 4px 8px;
-  font-size: 0.7rem;
+  padding: 2px 8px;
+  font-size: var(--font-size-xs);
 }
 
 .badge.medium {
-  padding: 6px 12px;
-  font-size: 0.75rem;
+  padding: 3px 10px;
+  font-size: 0.8125rem;
 }
 
 .badge.large {
-  padding: 8px 16px;
-  font-size: 0.85rem;
+  padding: 6px 14px;
+  font-size: var(--font-size-sm);
 }
 
-/* Variants */
-.badge.default {
-  background: var(--color-background-light);
-  color: var(--color-text-muted);
+.badge.default,
+.badge.info {
+  background: var(--color-surface-muted);
+  border-color: var(--color-border);
+  color: var(--color-text-secondary);
 }
 
 .badge.primary {
-  background: linear-gradient(135deg, var(--color-primary-alpha-10), rgba(118, 75, 162, 0.15));
-  color: var(--color-primary-500);
-  border: 1px solid var(--color-primary-alpha-30);
+  background: var(--color-primary-100);
+  border-color: var(--color-primary-200);
+  color: var(--color-primary-800);
 }
 
 .badge.success {
-  background: linear-gradient(135deg, rgba(76, 175, 80, 0.15), rgba(102, 187, 106, 0.15));
-  color: var(--color-success-500);
-  border: 1px solid rgba(76, 175, 80, 0.3);
+  background: var(--color-success-soft);
+  border-color: var(--color-success-border);
+  color: var(--color-success);
 }
 
 .badge.warning {
-  background: linear-gradient(135deg, rgba(255, 152, 0, 0.15), rgba(255, 193, 7, 0.15));
-  color: #ff9800;
-  border: 1px solid rgba(255, 152, 0, 0.3);
+  background: var(--color-warning-soft);
+  border-color: var(--color-warning-border);
+  color: var(--color-warning);
 }
 
 .badge.danger {
-  background: linear-gradient(135deg, rgba(244, 67, 54, 0.15), rgba(233, 30, 99, 0.15));
-  color: #f44336;
-  border: 1px solid rgba(244, 67, 54, 0.3);
-}
-
-.badge.info {
-  background: linear-gradient(135deg, rgba(33, 150, 243, 0.15), rgba(3, 169, 244, 0.15));
-  color: #2196f3;
-  border: 1px solid rgba(33, 150, 243, 0.3);
-}
-
-.badge:hover {
-  transform: scale(1.05);
+  background: var(--color-danger-soft);
+  border-color: var(--color-danger-border);
+  color: var(--color-danger);
 }
 </style>

@@ -64,40 +64,6 @@ describe('MessageBubble', () => {
       expect(bubble.classes()).toContain('message-other')
     })
 
-    it('應該為自己的訊息使用藍色背景', () => {
-      const wrapper = mount(MessageBubble, {
-        props: {
-          message: mockMessage,
-          isOwn: true
-        },
-        global: {
-          components: { NAvatar, NDropdown }
-        }
-      })
-
-      const content = wrapper.find('.message-content')
-      expect(content.classes()).toContain('bg-blue-500')
-      expect(content.classes()).toContain('text-white')
-    })
-
-    it('應該為對方的訊息使用灰色背景', () => {
-      const wrapper = mount(MessageBubble, {
-        props: {
-          message: mockMessage,
-          isOwn: false
-        },
-        global: {
-          components: { NAvatar, NDropdown }
-        }
-      })
-
-      const content = wrapper.find('.message-content')
-      expect(content.classes()).toContain('bg-gray-100')
-      expect(content.classes()).toContain('text-gray-900')
-    })
-  })
-
-  describe('頭像顯示', () => {
     it('應該在對方訊息顯示頭像', () => {
       const wrapper = mount(MessageBubble, {
         props: {

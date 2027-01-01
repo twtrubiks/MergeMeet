@@ -12,8 +12,8 @@
     <div class="navbar-content">
       <!-- 左側：Logo/標題 -->
       <div class="navbar-left">
-        <router-link to="/" class="logo-link">
-          <span class="logo-text">MergeMeet</span>
+        <router-link to="/" class="logo-link" aria-label="MergeMeet 首頁">
+          <BrandLogo />
         </router-link>
       </div>
 
@@ -25,7 +25,7 @@
         </router-link>
         <router-link to="/likes-you" class="nav-link" active-class="active">
           <Icon name="heart-half" size="sm" decorative />
-          <span class="nav-text">喜歡你</span>
+          <span class="nav-text">誰喜歡我</span>
         </router-link>
         <router-link to="/matches" class="nav-link" active-class="active">
           <Icon name="heart" size="sm" decorative />
@@ -64,6 +64,7 @@ import { PersonOutline, SettingsOutline, LogOutOutline, ShieldOutline } from '@v
 import { useUserStore } from '@/stores/user'
 import { useProfileStore } from '@/stores/profile'
 import NotificationBell from '@/components/NotificationBell.vue'
+import BrandLogo from '@/components/ui/BrandLogo.vue'
 import Icon from '@/components/ui/Icon.vue'
 
 const router = useRouter()
@@ -169,45 +170,33 @@ const handleUserMenuSelect = async (key) => {
   top: 0;
   left: 0;
   right: 0;
-  height: 56px;
+  height: var(--navbar-height);
   background-color: var(--color-surface);
   border-bottom: 1px solid var(--color-border-light);
-  z-index: var(--z-modal);
-  box-shadow: var(--shadow-sm);
+  z-index: var(--z-fixed);
 }
 
 .navbar-content {
-  max-width: 1200px;
-  margin: 0 auto;
-  height: 100%;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 0 16px;
-}
-
-/* 左側 */
-.navbar-left {
-  flex: 0 0 auto;
+  gap: var(--space-2);
+  max-width: var(--page-wide);
+  height: 100%;
+  margin: 0 auto;
+  padding: 0 var(--space-4);
 }
 
 .logo-link {
+  display: flex;
+  align-items: center;
+  min-height: var(--touch-target-min);
   text-decoration: none;
 }
 
-.logo-text {
-  font-size: var(--font-size-xl);
-  font-weight: var(--font-weight-bold);
-  background: var(--color-primary-gradient);
-  -webkit-background-clip: text;
-  -webkit-text-fill-color: transparent;
-  background-clip: text;
-}
-
-/* 中間導航 */
 .navbar-center {
   display: flex;
-  gap: 8px;
+  gap: var(--space-1);
 }
 
 .nav-link {
@@ -215,84 +204,70 @@ const handleUserMenuSelect = async (key) => {
   align-items: center;
   justify-content: center;
   gap: var(--space-2);
-  padding: var(--space-2) var(--space-4);
-  border-radius: var(--radius-sm);
-  text-decoration: none;
-  color: var(--color-text-muted);
-  transition: all var(--duration-normal);
-  font-size: var(--font-size-sm);
+  min-width: var(--touch-target-min);
   min-height: var(--touch-target-min);
+  padding: 0 var(--space-4);
+  border-radius: var(--radius-full);
+  color: var(--color-text-muted);
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-semibold);
+  text-decoration: none;
+  transition:
+    background-color var(--duration-normal),
+    color var(--duration-normal);
 }
 
 .nav-link:hover {
-  background-color: var(--color-background-light);
-  color: var(--color-text-primary);
-}
-
-.nav-link:focus-visible {
-  outline: 3px solid var(--color-primary-600);
-  outline-offset: -3px;
+  color: var(--color-primary-700);
 }
 
 .nav-link.active {
   background-color: var(--color-primary-alpha-10);
-  color: var(--color-primary-600);
+  color: var(--color-primary-700);
 }
 
-.nav-text {
-  font-weight: var(--font-weight-medium);
-}
-
-/* 右側 */
 .navbar-right {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-2);
 }
 
 .user-menu-btn {
-  padding: var(--space-1);
-  border-radius: var(--radius-full);
-  min-width: var(--touch-target-min);
-  min-height: var(--touch-target-min);
   display: flex;
   align-items: center;
   justify-content: center;
+  min-width: var(--touch-target-min);
+  min-height: var(--touch-target-min);
 }
 
-.user-menu-btn:hover {
-  background-color: var(--color-background-light);
-}
-
-/* 響應式 */
 @media (max-width: 768px) {
+  /* 只在視覺上隱藏文字，螢幕閱讀器仍讀得到連結名稱 */
   .nav-text {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .nav-link {
+    padding: 0;
+  }
+}
+
+/* 窄螢幕只留標誌圖形，把空間讓給導覽 */
+@media (max-width: 480px) {
+  .navbar-content {
+    padding: 0 var(--space-3);
+  }
+
+  .logo-link :deep(.wordmark) {
     display: none;
   }
 
-  .nav-link {
-    padding: var(--space-2) var(--space-3);
-    min-width: var(--touch-target-min);
-    min-height: var(--touch-target-min);
-  }
-
-  .logo-text {
-    font-size: var(--font-size-lg);
-  }
-}
-
-/* 極小螢幕 */
-@media (max-width: 360px) {
-  .navbar-content {
-    padding: 0 var(--space-2);
-  }
-
-  .navbar-center {
-    gap: var(--space-1);
-  }
-
-  .nav-link {
-    padding: var(--space-2);
+  .navbar-right {
+    gap: 0;
   }
 }
 </style>

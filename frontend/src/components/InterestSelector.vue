@@ -1,54 +1,45 @@
 <template>
   <div class="interest-selector">
-    <h3>興趣標籤</h3>
-    <p class="hint">
-      選擇 3-10 個興趣標籤 (已選擇: {{ selectedCount }}/10)
-      <span v-if="selectedCount < 3" class="warning"
-        ><Icon name="warning" size="sm" decorative /> 至少選擇 3 個</span
-      >
-      <span v-else-if="selectedCount >= 3 && selectedCount <= 10" class="success"
-        ><Icon name="check-circle" size="sm" decorative
-      /></span>
+    <h2 class="section-title">興趣標籤</h2>
+    <p class="hint" role="status">
+      選擇 3–10 個興趣標籤，已選擇 {{ selectedCount }} 個
+      <span v-if="selectedCount < 3" class="hint-warning">至少再選 {{ 3 - selectedCount }} 個</span>
     </p>
 
     <!-- 分類標籤 -->
-    <div v-if="Object.keys(tagsByCategory).length > 0" class="categories">
-      <div v-for="(tags, category) in tagsByCategory" :key="category" class="category-section">
-        <h4 class="category-title">{{ getCategoryName(category) }}</h4>
-        <div class="tags-grid">
+    <template v-if="Object.keys(tagsByCategory).length > 0">
+      <section v-for="(tags, category) in tagsByCategory" :key="category" class="category">
+        <h3 class="category-title">{{ getCategoryName(category) }}</h3>
+        <div class="tag-list">
           <button
             v-for="tag in tags"
             :key="tag.id"
+            type="button"
             class="tag-button"
             :class="{ selected: isSelected(tag.id) }"
+            :aria-pressed="isSelected(tag.id)"
             :disabled="!isSelected(tag.id) && selectedCount >= 10"
             @click="toggleTag(tag.id)"
           >
-            <span class="tag-icon">{{ tag.icon }}</span>
-            <span class="tag-name">{{ tag.name }}</span>
-            <span v-if="isSelected(tag.id)" class="tag-check">✓</span>
+            <span v-if="tag.icon" aria-hidden="true">{{ tag.icon }}</span>
+            {{ tag.name }}
           </button>
         </div>
-      </div>
-    </div>
+      </section>
+    </template>
 
     <!-- 載入中 -->
-    <div v-else-if="profileStore.loading" class="loading">
-      <div class="spinner-small"></div>
-      <p>載入標籤中...</p>
-    </div>
+    <HeartLoader v-else-if="profileStore.loading" text="載入標籤中..." />
 
     <!-- 無資料 -->
-    <div v-else class="empty-state">
-      <p>目前沒有可用的興趣標籤</p>
-    </div>
+    <p v-else class="hint">目前沒有可用的興趣標籤</p>
   </div>
 </template>
 
 <script setup>
-import { computed, watch } from 'vue'
+import { computed } from 'vue'
 import { useProfileStore } from '@/stores/profile'
-import Icon from '@/components/ui/Icon.vue'
+import HeartLoader from '@/components/ui/HeartLoader.vue'
 
 const props = defineProps({
   modelValue: {
@@ -72,16 +63,16 @@ const tagsByCategory = computed(() => profileStore.getTagsByCategory)
  */
 const getCategoryName = (category) => {
   const names = {
-    sports: '🏃 運動',
-    music: '🎵 音樂',
-    food: '🍽️ 美食',
-    travel: '✈️ 旅遊',
-    art: '🎨 藝術',
-    reading: '📚 閱讀',
-    tech: '💻 科技',
-    pets: '🐾 寵物',
-    entertainment: '🎬 影視娛樂',
-    others: '✨ 其他'
+    sports: '運動',
+    music: '音樂',
+    food: '美食',
+    travel: '旅遊',
+    art: '藝術',
+    reading: '閱讀',
+    tech: '科技',
+    pets: '寵物',
+    entertainment: '影視娛樂',
+    others: '其他'
   }
   return names[category] || category
 }
@@ -115,161 +106,62 @@ const toggleTag = (tagId) => {
 </script>
 
 <style scoped>
-.interest-selector {
-  margin: 1.5rem 0;
-}
-
-.interest-selector h3 {
-  margin-bottom: 0.5rem;
-  color: var(--color-text-primary);
-}
-
 .hint {
+  margin-bottom: var(--space-5);
   color: var(--color-text-muted);
-  font-size: 0.9rem;
-  margin-bottom: 1.5rem;
 }
 
-.hint .warning {
-  color: var(--color-warning-500);
-  font-weight: 600;
-  margin-left: 0.5rem;
+.hint-warning {
+  color: var(--color-warning);
+  font-weight: var(--font-weight-semibold);
 }
 
-.hint .success {
-  color: var(--color-success-500);
-  font-weight: 600;
-  margin-left: 0.5rem;
-}
-
-.categories {
-  display: flex;
-  flex-direction: column;
-  gap: 2rem;
-}
-
-.category-section {
-  margin-bottom: 1rem;
+.category + .category {
+  margin-top: var(--space-5);
 }
 
 .category-title {
-  margin-bottom: 1rem;
+  margin-bottom: var(--space-3);
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-bold);
   color: var(--color-text-secondary);
-  font-size: 1.1rem;
-  font-weight: 600;
-  padding-bottom: 0.5rem;
-  border-bottom: 2px solid var(--color-border-light);
 }
 
-.tags-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
-  gap: 0.75rem;
+.tag-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
 }
 
 .tag-button {
-  position: relative;
-  display: flex;
-  flex-direction: column;
+  display: inline-flex;
   align-items: center;
-  gap: 0.5rem;
-  padding: 1rem;
-  background: white;
-  border: 2px solid var(--color-border);
-  border-radius: var(--radius-md);
+  gap: var(--space-2);
+  min-height: var(--touch-target-min);
+  padding: 0 var(--space-4);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-full);
+  background: var(--color-surface);
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-medium);
   cursor: pointer;
-  transition: all 0.3s;
-  min-height: 80px;
+  transition:
+    background-color var(--duration-normal),
+    border-color var(--duration-normal);
 }
 
 .tag-button:hover:not(:disabled) {
-  border-color: var(--color-primary-500);
-  transform: translateY(-2px);
-  box-shadow: 0 4px 12px var(--color-primary-alpha-20);
+  border-color: var(--color-primary-400);
 }
 
 .tag-button.selected {
-  border-color: var(--color-primary-500);
-  background: linear-gradient(135deg, var(--color-primary-alpha-10), rgba(225, 29, 72, 0.05));
+  border-color: var(--color-primary-600);
+  background: var(--color-primary-600);
+  color: #fff;
 }
 
 .tag-button:disabled {
   opacity: 0.5;
   cursor: not-allowed;
-}
-
-.tag-icon {
-  font-size: 1.8rem;
-}
-
-.tag-name {
-  font-size: 0.9rem;
-  color: var(--color-text-primary);
-  text-align: center;
-}
-
-.tag-check {
-  position: absolute;
-  top: 6px;
-  right: 6px;
-  width: 20px;
-  height: 20px;
-  background: var(--color-primary-500);
-  color: white;
-  border-radius: 50%;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 0.75rem;
-  font-weight: 600;
-}
-
-.loading {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 1rem;
-  padding: 2rem;
-  color: var(--color-text-muted);
-}
-
-.spinner-small {
-  width: 30px;
-  height: 30px;
-  border: 3px solid var(--color-border);
-  border-top-color: var(--color-primary-500);
-  border-radius: 50%;
-  animation: spin 1s linear infinite;
-}
-
-@keyframes spin {
-  to {
-    transform: rotate(360deg);
-  }
-}
-
-.empty-state {
-  text-align: center;
-  padding: 2rem;
-  color: var(--color-text-muted);
-}
-
-@media (max-width: 768px) {
-  .tags-grid {
-    grid-template-columns: repeat(auto-fill, minmax(100px, 1fr));
-  }
-
-  .tag-button {
-    min-height: 70px;
-    padding: 0.75rem;
-  }
-
-  .tag-icon {
-    font-size: 1.5rem;
-  }
-
-  .tag-name {
-    font-size: 0.85rem;
-  }
 }
 </style>

@@ -1,357 +1,325 @@
 <template>
-  <div class="profile-page">
-    <div class="container">
-      <!-- 返回主選單按鈕 -->
-      <router-link to="/" class="back-home-btn">
-        <Icon name="home" size="sm" decorative />
-        <span class="btn-text">返回主選單</span>
-      </router-link>
+  <div class="page">
+    <PageHeader :title="pageTitle">
+      <template v-if="profileStore.hasProfile && !isCreating && !isEditing" #actions>
+        <AnimatedButton variant="secondary" size="sm" @click="startEditing">
+          <Icon name="edit" size="sm" decorative /> 編輯
+        </AnimatedButton>
+      </template>
+    </PageHeader>
 
-      <!-- 載入中 -->
-      <div v-if="profileStore.loading && !profileStore.profile" class="loading">
-        <HeartLoader text="載入個人檔案..." />
-      </div>
+    <!-- 載入中 -->
+    <HeartLoader v-if="profileStore.loading && !profileStore.profile" text="載入個人檔案..." />
 
-      <!-- 尚未建立檔案 -->
-      <div v-else-if="!profileStore.hasProfile && !isCreating" class="empty-state">
-        <div class="card">
-          <div class="welcome-animation">
-            <span class="welcome-heart">💕</span>
+    <!-- 尚未建立檔案 -->
+    <div v-else-if="!profileStore.hasProfile && !isCreating" class="card">
+      <EmptyState
+        icon="person"
+        title="先介紹一下你自己"
+        message="建立個人檔案後，就能開始認識新朋友"
+      >
+        <AnimatedButton @click="startCreating">建立個人檔案</AnimatedButton>
+      </EmptyState>
+    </div>
+
+    <!-- 建立/編輯檔案表單 -->
+    <div v-else-if="isCreating || isEditing">
+      <div class="card">
+        <!-- 步驟指示器 -->
+        <div class="steps" role="list" aria-label="建立檔案步驟">
+          <div
+            class="step"
+            role="listitem"
+            :class="{ active: currentStep === 1, completed: currentStep > 1 }"
+            :aria-current="currentStep === 1 ? 'step' : undefined"
+          >
+            <div class="step-number" aria-hidden="true">1</div>
+            <div class="step-label">基本資料</div>
           </div>
-          <h1>👋 歡迎！</h1>
-          <p class="subtitle">建立你的個人檔案，開始認識新朋友</p>
-          <AnimatedButton variant="primary" @click="startCreating">
-            <Icon name="flash" size="sm" decorative /> 建立個人檔案
-          </AnimatedButton>
-        </div>
-      </div>
-
-      <!-- 建立/編輯檔案表單 -->
-      <div v-else-if="isCreating || isEditing" class="profile-form">
-        <div class="card">
-          <h2>{{ isCreating ? '建立個人檔案' : '編輯個人檔案' }}</h2>
-
-          <!-- 步驟指示器 -->
-          <div class="steps" role="list" aria-label="建立檔案步驟">
-            <div
-              class="step"
-              role="listitem"
-              :class="{ active: currentStep === 1, completed: currentStep > 1 }"
-              :aria-current="currentStep === 1 ? 'step' : undefined"
-            >
-              <div class="step-number" aria-hidden="true">1</div>
-              <div class="step-label">基本資料</div>
-            </div>
-            <div
-              class="step"
-              role="listitem"
-              :class="{ active: currentStep === 2, completed: currentStep > 2 }"
-              :aria-current="currentStep === 2 ? 'step' : undefined"
-            >
-              <div class="step-number" aria-hidden="true">2</div>
-              <div class="step-label">上傳照片</div>
-            </div>
-            <div
-              class="step"
-              role="listitem"
-              :class="{ active: currentStep === 3 }"
-              :aria-current="currentStep === 3 ? 'step' : undefined"
-            >
-              <div class="step-number" aria-hidden="true">3</div>
-              <div class="step-label">興趣標籤</div>
-            </div>
+          <div
+            class="step"
+            role="listitem"
+            :class="{ active: currentStep === 2, completed: currentStep > 2 }"
+            :aria-current="currentStep === 2 ? 'step' : undefined"
+          >
+            <div class="step-number" aria-hidden="true">2</div>
+            <div class="step-label">上傳照片</div>
           </div>
-
-          <!-- 步驟 1: 基本資料 -->
-          <div v-show="currentStep === 1" class="step-content">
-            <div class="form-group">
-              <label for="display_name">顯示名稱 *</label>
-              <input
-                id="display_name"
-                v-model="formData.display_name"
-                type="text"
-                maxlength="100"
-                placeholder="輸入你的名字或暱稱"
-                required
-              />
-            </div>
-
-            <div class="form-group">
-              <label for="gender">性別 *</label>
-              <select id="gender" v-model="formData.gender" required>
-                <option value="">請選擇</option>
-                <option value="male">男性</option>
-                <option value="female">女性</option>
-                <option value="non_binary">非二元性別</option>
-                <option value="prefer_not_to_say">不願透露</option>
-              </select>
-            </div>
-
-            <div class="form-group">
-              <label for="bio">個人簡介 *</label>
-              <textarea
-                id="bio"
-                v-model="formData.bio"
-                maxlength="500"
-                rows="4"
-                placeholder="介紹一下自己吧..."
-                required
-              ></textarea>
-              <small>{{ formData.bio?.length || 0 }} / 500</small>
-            </div>
-
-            <div class="form-group">
-              <label for="location_name">地點 *</label>
-
-              <!-- 自動定位按鈕 -->
-              <div class="location-actions">
-                <button
-                  type="button"
-                  class="btn-auto-location"
-                  :disabled="gettingLocation"
-                  @click="getAutoLocation"
-                >
-                  <span v-if="!gettingLocation"
-                    ><Icon name="location" size="sm" decorative /> 自動獲取我的位置</span
-                  >
-                  <span v-else><Icon name="sync" size="sm" decorative /> 定位中...</span>
-                </button>
-                <small class="hint">或手動選擇城市</small>
-              </div>
-
-              <!-- 城市選擇下拉選單 -->
-              <select id="location_name" v-model="formData.location_name" class="location-select">
-                <option value="">請選擇城市</option>
-                <optgroup label="北部">
-                  <option value="台北市">台北市</option>
-                  <option value="新北市">新北市</option>
-                  <option value="基隆市">基隆市</option>
-                  <option value="桃園市">桃園市</option>
-                  <option value="新竹市">新竹市</option>
-                  <option value="新竹縣">新竹縣</option>
-                </optgroup>
-                <optgroup label="中部">
-                  <option value="苗栗縣">苗栗縣</option>
-                  <option value="台中市">台中市</option>
-                  <option value="彰化縣">彰化縣</option>
-                  <option value="南投縣">南投縣</option>
-                  <option value="雲林縣">雲林縣</option>
-                </optgroup>
-                <optgroup label="南部">
-                  <option value="嘉義市">嘉義市</option>
-                  <option value="嘉義縣">嘉義縣</option>
-                  <option value="台南市">台南市</option>
-                  <option value="高雄市">高雄市</option>
-                  <option value="屏東縣">屏東縣</option>
-                </optgroup>
-                <optgroup label="東部">
-                  <option value="宜蘭縣">宜蘭縣</option>
-                  <option value="花蓮縣">花蓮縣</option>
-                  <option value="台東縣">台東縣</option>
-                </optgroup>
-                <optgroup label="離島">
-                  <option value="澎湖縣">澎湖縣</option>
-                  <option value="金門縣">金門縣</option>
-                  <option value="連江縣">連江縣（馬祖）</option>
-                </optgroup>
-              </select>
-
-              <!-- 顯示座標信息（GPS 定位成功時） -->
-              <small v-if="formData.gps_location" class="success-hint">
-                <Icon name="check-circle" size="sm" decorative /> GPS 定位成功（已模糊化保護隱私）
-              </small>
-            </div>
-
-            <div class="button-group">
-              <AnimatedButton variant="ghost" @click="cancelEdit"> 取消 </AnimatedButton>
-              <AnimatedButton variant="primary" @click="nextStep"> 下一步 → </AnimatedButton>
-            </div>
-          </div>
-
-          <!-- 步驟 2: 上傳照片 -->
-          <div v-show="currentStep === 2" class="step-content">
-            <PhotoUploader @photos-changed="fetchProfileData" />
-
-            <div class="button-group">
-              <AnimatedButton variant="ghost" @click="currentStep = 1"> ← 上一步 </AnimatedButton>
-              <AnimatedButton variant="primary" @click="nextStep"> 下一步 → </AnimatedButton>
-            </div>
-          </div>
-
-          <!-- 步驟 3: 興趣標籤 -->
-          <div v-show="currentStep === 3" class="step-content">
-            <InterestSelector v-model="selectedInterests" />
-
-            <div class="button-group">
-              <AnimatedButton variant="ghost" @click="currentStep = 2"> ← 上一步 </AnimatedButton>
-              <AnimatedButton
-                variant="success"
-                :disabled="profileStore.loading"
-                :loading="profileStore.loading"
-                @click="submitProfile"
-              >
-                <span v-if="!profileStore.loading"
-                  ><Icon name="check" size="sm" decorative /> 完成</span
-                >
-              </AnimatedButton>
-            </div>
-          </div>
-
-          <!-- 錯誤訊息 -->
-          <div v-if="profileStore.error" class="error-message">
-            {{ profileStore.error }}
+          <div
+            class="step"
+            role="listitem"
+            :class="{ active: currentStep === 3 }"
+            :aria-current="currentStep === 3 ? 'step' : undefined"
+          >
+            <div class="step-number" aria-hidden="true">3</div>
+            <div class="step-label">興趣標籤</div>
           </div>
         </div>
-      </div>
 
-      <!-- 顯示檔案 -->
-      <div v-else class="profile-view">
-        <div class="card">
-          <!-- 檔案頭部 -->
-          <div class="profile-header">
-            <div class="profile-avatar">
-              <img
-                v-if="profileStore.profilePicture"
-                :src="profileStore.profilePicture"
-                :alt="profileStore.profile.display_name"
-              />
-              <div v-else class="avatar-placeholder">
-                {{ (profileStore.profile.display_name || 'U')[0].toUpperCase() }}
-              </div>
-            </div>
-            <div class="profile-info">
-              <h1>{{ profileStore.profile.display_name }}</h1>
-              <p v-if="profileStore.profile.age" class="profile-age">
-                {{ profileStore.profile.age }} 歲
-              </p>
-              <p v-if="profileStore.profile.location_name" class="profile-location">
-                <Icon name="location" size="sm" decorative />
-                {{ profileStore.profile.location_name }}
-              </p>
-            </div>
-            <AnimatedButton variant="primary" @click="startEditing">
-              <Icon name="edit" size="sm" decorative /> 編輯
+        <!-- 步驟 1: 基本資料 -->
+        <div v-show="currentStep === 1" class="step-content">
+          <div class="field">
+            <label for="display_name" class="field-label">顯示名稱 *</label>
+            <input
+              id="display_name"
+              v-model="formData.display_name"
+              type="text"
+              class="control"
+              maxlength="100"
+              placeholder="輸入你的名字或暱稱"
+              required
+            />
+          </div>
+
+          <div class="field">
+            <label for="gender" class="field-label">性別 *</label>
+            <select id="gender" v-model="formData.gender" class="control" required>
+              <option value="">請選擇</option>
+              <option value="male">男性</option>
+              <option value="female">女性</option>
+              <option value="non_binary">非二元性別</option>
+              <option value="prefer_not_to_say">不願透露</option>
+            </select>
+          </div>
+
+          <div class="field">
+            <label for="bio" class="field-label">個人簡介 *</label>
+            <textarea
+              id="bio"
+              v-model="formData.bio"
+              class="control"
+              maxlength="500"
+              rows="4"
+              placeholder="介紹一下自己吧..."
+              required
+            ></textarea>
+            <small class="field-hint field-hint--end">{{ formData.bio?.length || 0 }} / 500</small>
+          </div>
+
+          <div class="field">
+            <label for="location_name" class="field-label">地點 *</label>
+
+            <!-- 自動定位按鈕 -->
+            <AnimatedButton
+              variant="secondary"
+              block
+              class="locate-btn"
+              :loading="gettingLocation"
+              loading-text="定位中，請稍候"
+              @click="getAutoLocation"
+            >
+              <Icon name="location" size="sm" decorative /> 自動獲取我的位置
+            </AnimatedButton>
+
+            <!-- 城市選擇下拉選單 -->
+            <select id="location_name" v-model="formData.location_name" class="control">
+              <option value="">或手動選擇城市</option>
+              <optgroup label="北部">
+                <option value="台北市">台北市</option>
+                <option value="新北市">新北市</option>
+                <option value="基隆市">基隆市</option>
+                <option value="桃園市">桃園市</option>
+                <option value="新竹市">新竹市</option>
+                <option value="新竹縣">新竹縣</option>
+              </optgroup>
+              <optgroup label="中部">
+                <option value="苗栗縣">苗栗縣</option>
+                <option value="台中市">台中市</option>
+                <option value="彰化縣">彰化縣</option>
+                <option value="南投縣">南投縣</option>
+                <option value="雲林縣">雲林縣</option>
+              </optgroup>
+              <optgroup label="南部">
+                <option value="嘉義市">嘉義市</option>
+                <option value="嘉義縣">嘉義縣</option>
+                <option value="台南市">台南市</option>
+                <option value="高雄市">高雄市</option>
+                <option value="屏東縣">屏東縣</option>
+              </optgroup>
+              <optgroup label="東部">
+                <option value="宜蘭縣">宜蘭縣</option>
+                <option value="花蓮縣">花蓮縣</option>
+                <option value="台東縣">台東縣</option>
+              </optgroup>
+              <optgroup label="離島">
+                <option value="澎湖縣">澎湖縣</option>
+                <option value="金門縣">金門縣</option>
+                <option value="連江縣">連江縣（馬祖）</option>
+              </optgroup>
+            </select>
+
+            <!-- 顯示座標信息（GPS 定位成功時） -->
+            <InlineAlert v-if="formData.gps_location" tone="success" class="locate-result">
+              GPS 定位成功（已模糊化保護隱私）
+            </InlineAlert>
+          </div>
+
+          <div class="form-actions">
+            <AnimatedButton variant="secondary" @click="cancelEdit"> 取消 </AnimatedButton>
+            <AnimatedButton variant="primary" @click="nextStep"> 下一步 </AnimatedButton>
+          </div>
+        </div>
+
+        <!-- 步驟 2: 上傳照片 -->
+        <div v-show="currentStep === 2" class="step-content">
+          <PhotoUploader @photos-changed="fetchProfileData" />
+
+          <div class="form-actions">
+            <AnimatedButton variant="secondary" @click="currentStep = 1"> 上一步 </AnimatedButton>
+            <AnimatedButton variant="primary" @click="nextStep"> 下一步 </AnimatedButton>
+          </div>
+        </div>
+
+        <!-- 步驟 3: 興趣標籤 -->
+        <div v-show="currentStep === 3" class="step-content">
+          <InterestSelector v-model="selectedInterests" />
+
+          <div class="form-actions">
+            <AnimatedButton variant="secondary" @click="currentStep = 2"> 上一步 </AnimatedButton>
+            <AnimatedButton
+              :disabled="profileStore.loading"
+              :loading="profileStore.loading"
+              @click="submitProfile"
+            >
+              完成
             </AnimatedButton>
           </div>
+        </div>
 
-          <!-- 個人簡介 -->
-          <div class="profile-section">
-            <h3>關於我</h3>
-            <p class="bio">{{ profileStore.profile.bio }}</p>
+        <!-- 錯誤訊息 -->
+        <InlineAlert v-if="profileStore.error" tone="error" class="form-alert">
+          {{ profileStore.error }}
+        </InlineAlert>
+      </div>
+    </div>
+
+    <!-- 顯示檔案 -->
+    <template v-else>
+      <div class="card">
+        <!-- 檔案頭部 -->
+        <div class="profile-header">
+          <img
+            v-if="profileStore.profilePicture"
+            class="avatar"
+            :src="profileStore.profilePicture"
+            :alt="profileStore.profile.display_name"
+          />
+          <div v-else class="avatar avatar-placeholder" aria-hidden="true">
+            {{ (profileStore.profile.display_name || 'U')[0].toUpperCase() }}
           </div>
-
-          <!-- 照片（駁回照片已下架，不在此顯示） -->
-          <div
-            v-if="profileStore.visiblePhotos.length > 0 || profileStore.rejectedPhotosCount > 0"
-            class="profile-section"
-          >
-            <h3>照片 ({{ profileStore.visiblePhotos.length }}/6)</h3>
-            <div v-if="profileStore.visiblePhotos.length > 0" class="photo-grid">
-              <div v-for="photo in profileStore.visiblePhotos" :key="photo.id" class="photo-item">
-                <img :src="photo.url" :alt="'Photo ' + photo.display_order" />
-                <div v-if="photo.is_profile_picture" class="photo-badge">主頭像</div>
-                <!-- 巡邏制：PENDING 照片已公開上架，角標僅提示審核進行中 -->
-                <div v-if="photo.moderation_status === 'PENDING'" class="photo-pending-badge">
-                  審核中
-                </div>
-              </div>
-            </div>
-            <button
-              v-if="profileStore.rejectedPhotosCount > 0"
-              type="button"
-              class="rejected-notice"
-              @click="goToPhotoStep"
-            >
-              <Icon name="warning" size="sm" decorative />
-              <span>
-                有
-                {{ profileStore.rejectedPhotosCount }} 張照片未通過審核，前往編輯查看原因或提出申訴
-              </span>
-            </button>
-          </div>
-
-          <!-- 興趣標籤 -->
-          <div v-if="profileStore.profileInterests.length > 0" class="profile-section">
-            <h3>興趣 ({{ profileStore.profileInterests.length }})</h3>
-            <div class="interests-list">
-              <span
-                v-for="interest in profileStore.profileInterests"
-                :key="interest.id"
-                class="interest-tag"
-              >
-                {{ interest.icon }} {{ interest.name }}
-              </span>
-            </div>
-          </div>
-
-          <!-- 配對偏好 -->
-          <div class="profile-section">
-            <h3>配對偏好</h3>
-            <div class="preferences">
-              <div class="pref-item">
-                <span class="pref-label">年齡範圍:</span>
-                <span class="pref-value">
-                  {{ profileStore.profile.min_age_preference }}-{{
-                    profileStore.profile.max_age_preference
-                  }}
-                  歲
-                </span>
-              </div>
-              <div class="pref-item">
-                <span class="pref-label">距離:</span>
-                <span class="pref-value">{{ profileStore.profile.max_distance_km }} 公里內</span>
-              </div>
-              <div class="pref-item">
-                <span class="pref-label">性別偏好:</span>
-                <span class="pref-value">{{
-                  getGenderPreferenceText(profileStore.profile.gender_preference)
-                }}</span>
-              </div>
-            </div>
-          </div>
-
-          <!-- 檔案狀態 -->
-          <div class="profile-section">
+          <div class="profile-info">
+            <h2 class="profile-name">
+              {{ profileStore.profile.display_name }}
+              <span v-if="profileStore.profile.age" class="profile-age">{{
+                profileStore.profile.age
+              }}</span>
+            </h2>
+            <p v-if="profileStore.profile.location_name" class="profile-location">
+              <Icon name="location" size="xs" decorative />
+              {{ profileStore.profile.location_name }}
+            </p>
+            <!-- 檔案狀態 -->
             <div class="status-badges">
-              <span
-                class="badge"
-                :class="profileStore.isProfileComplete ? 'badge-success' : 'badge-warning'"
-              >
-                <Icon
-                  v-if="profileStore.isProfileComplete"
-                  name="check-circle"
-                  size="sm"
-                  decorative
-                />
-                <Icon v-else name="warning" size="sm" decorative />
+              <Badge :variant="profileStore.isProfileComplete ? 'success' : 'warning'">
                 {{ profileStore.isProfileComplete ? '檔案完整' : '檔案不完整' }}
-              </span>
-              <span
-                class="badge"
-                :class="profileStore.profile.is_visible ? 'badge-success' : 'badge-inactive'"
-              >
-                <Icon v-if="profileStore.profile.is_visible" name="eye" size="sm" decorative />
-                <Icon v-else name="lock" size="sm" decorative />
-                {{ profileStore.profile.is_visible ? '公開' : '隱藏' }}
-              </span>
+              </Badge>
+              <Badge :variant="profileStore.profile.is_visible ? 'success' : 'default'">
+                {{ profileStore.profile.is_visible ? '公開中' : '已隱藏' }}
+              </Badge>
             </div>
           </div>
         </div>
       </div>
-    </div>
+
+      <!-- 個人簡介 -->
+      <section class="card">
+        <h2 class="section-title">關於我</h2>
+        <p class="bio">{{ profileStore.profile.bio }}</p>
+      </section>
+
+      <!-- 照片（駁回照片已下架，不在此顯示） -->
+      <section
+        v-if="profileStore.visiblePhotos.length > 0 || profileStore.rejectedPhotosCount > 0"
+        class="card"
+      >
+        <h2 class="section-title">照片（{{ profileStore.visiblePhotos.length }}/6）</h2>
+        <div v-if="profileStore.visiblePhotos.length > 0" class="photo-grid">
+          <div v-for="photo in profileStore.visiblePhotos" :key="photo.id" class="photo-item">
+            <img :src="photo.url" :alt="`照片 ${photo.display_order}`" />
+            <Badge v-if="photo.is_profile_picture" variant="primary" class="photo-badge">
+              主頭像
+            </Badge>
+            <!-- 巡邏制：PENDING 照片已公開上架，角標僅提示審核進行中 -->
+            <Badge
+              v-if="photo.moderation_status === 'PENDING'"
+              variant="warning"
+              class="photo-badge photo-badge--bottom"
+            >
+              審核中
+            </Badge>
+          </div>
+        </div>
+        <InlineAlert
+          v-if="profileStore.rejectedPhotosCount > 0"
+          tone="warning"
+          class="rejected-notice"
+        >
+          有 {{ profileStore.rejectedPhotosCount }} 張照片未通過審核，
+          <button type="button" class="notice-link" @click="goToPhotoStep">
+            前往編輯查看原因或提出申訴
+          </button>
+        </InlineAlert>
+      </section>
+
+      <!-- 興趣標籤 -->
+      <section v-if="profileStore.profileInterests.length > 0" class="card">
+        <h2 class="section-title">興趣（{{ profileStore.profileInterests.length }}）</h2>
+        <InterestTags :tags="interestTags" />
+      </section>
+
+      <!-- 配對偏好 -->
+      <section class="card">
+        <h2 class="section-title">配對偏好</h2>
+        <dl class="preferences">
+          <div>
+            <dt>年齡範圍</dt>
+            <dd>
+              {{ profileStore.profile.min_age_preference }}–{{
+                profileStore.profile.max_age_preference
+              }}
+              歲
+            </dd>
+          </div>
+          <div>
+            <dt>距離</dt>
+            <dd>{{ profileStore.profile.max_distance_km }} 公里內</dd>
+          </div>
+          <div>
+            <dt>想認識的對象</dt>
+            <dd>{{ getGenderPreferenceText(profileStore.profile.gender_preference) }}</dd>
+          </div>
+        </dl>
+        <router-link to="/settings" class="text-link">調整配對偏好</router-link>
+      </section>
+    </template>
   </div>
 </template>
 
 <script setup>
-import { ref, onMounted, watch, computed } from 'vue'
+import { ref, onMounted, computed } from 'vue'
 import { useRouter } from 'vue-router'
 import { useProfileStore } from '@/stores/profile'
 import { useUserStore } from '@/stores/user'
 import PhotoUploader from '@/components/PhotoUploader.vue'
 import InterestSelector from '@/components/InterestSelector.vue'
 import AnimatedButton from '@/components/ui/AnimatedButton.vue'
+import Badge from '@/components/ui/Badge.vue'
+import EmptyState from '@/components/ui/EmptyState.vue'
 import HeartLoader from '@/components/ui/HeartLoader.vue'
 import Icon from '@/components/ui/Icon.vue'
+import InlineAlert from '@/components/ui/InlineAlert.vue'
+import InterestTags from '@/components/ui/InterestTags.vue'
+import PageHeader from '@/components/ui/PageHeader.vue'
 import { useFormDirty } from '@/composables/useFormDirty'
 import { useMessage, useDialog } from 'naive-ui'
 import { logger } from '@/utils/logger'
@@ -389,8 +357,20 @@ const originalFormData = ref({
 // 選擇的興趣標籤
 const selectedInterests = ref([])
 
+const pageTitle = computed(() => {
+  if (isCreating.value) return '建立個人檔案'
+  if (isEditing.value) return '編輯個人檔案'
+  return '個人檔案'
+})
+
+const interestTags = computed(() =>
+  profileStore.profileInterests.map((interest) => ({
+    name: interest.name,
+    common: false
+  }))
+)
+
 // 表單髒狀態追蹤（僅在編輯模式下啟用）
-const isFormActive = computed(() => isCreating.value || isEditing.value)
 const { isDirty, setClean } = useFormDirty(formData, originalFormData, {
   confirmMessage: '您的個人檔案有未儲存的變更，確定要離開嗎？',
   // 只有在編輯/建立模式下才啟用確認
@@ -572,7 +552,7 @@ const getAutoLocation = async () => {
       formData.value.location_name = cityName
     }
 
-    message.success('✅ 定位成功！已自動獲取您的位置')
+    message.success('定位成功！已自動獲取您的位置')
     logger.log('GPS location obtained:', fuzzyCoords)
   } catch (error) {
     logger.error('定位失敗:', error)
@@ -823,8 +803,8 @@ const getGenderPreferenceText = (preference) => {
   const map = {
     male: '男性',
     female: '女性',
-    both: '不限',
-    all: '所有人'
+    both: '男女皆可',
+    all: '不限'
   }
   return map[preference] || '未設定'
 }
@@ -846,697 +826,208 @@ onMounted(async () => {
 </script>
 
 <style scoped>
-.profile-page {
-  min-height: 100vh;
-  background: var(--color-primary-gradient);
-  padding: 20px;
-}
-
-.container {
-  max-width: 800px;
-  margin: 0 auto;
-}
-
-/* 返回主選單按鈕 */
-.back-home-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  padding: 10px 20px;
-  background: rgba(255, 255, 255, 0.95);
-  color: var(--color-primary-500);
-  text-decoration: none;
-  border-radius: var(--radius-2xl);
-  font-weight: 600;
-  font-size: 0.95rem;
-  box-shadow: 0 4px 15px rgba(0, 0, 0, 0.1);
-  transition: all 0.3s ease;
-  margin-bottom: 20px;
-}
-
-.back-home-btn:hover {
-  background: white;
-  transform: translateY(-2px);
-  box-shadow: 0 6px 20px var(--color-primary-alpha-30);
-}
-
-.back-home-btn .btn-icon {
-  font-size: 1.2rem;
-}
-
-.back-home-btn .btn-text {
-  font-size: 0.95rem;
-}
-
-.card {
-  background: white;
-  border-radius: var(--radius-lg);
-  padding: 2rem;
-  box-shadow: 0 10px 40px rgba(0, 0, 0, 0.2);
-}
-
-/* 載入中 */
-.loading {
-  display: flex;
-  justify-content: center;
-  align-items: center;
-  padding: 100px 20px;
-}
-
-/* 空狀態 */
-.empty-state {
-  text-align: center;
-  animation: fadeIn 0.6s ease;
-}
-
-@keyframes fadeIn {
-  from {
-    opacity: 0;
-    transform: translateY(20px);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
-}
-
-.welcome-animation {
-  margin-bottom: 24px;
-}
-
-.welcome-heart {
-  display: inline-block;
-  font-size: 5rem;
-  animation: heartBeat 1.5s infinite;
-  filter: drop-shadow(0 8px 16px rgba(255, 107, 107, 0.4));
-}
-
-@keyframes heartBeat {
-  0%,
-  100% {
-    transform: scale(1);
-  }
-  10%,
-  30% {
-    transform: scale(1.15);
-  }
-  20%,
-  40% {
-    transform: scale(0.95);
-  }
-}
-
-.empty-state h1 {
-  font-size: 2.5rem;
-  margin-bottom: 1rem;
-  font-weight: 800;
-  background: var(--color-primary-gradient);
-  -webkit-background-clip: text;
-  -webkit-text-fill-color: transparent;
-  background-clip: text;
-}
-
-.subtitle {
-  color: var(--color-text-muted);
-  font-size: 1.2rem;
-  margin-bottom: 2rem;
-  font-weight: 500;
-}
-
 /* 步驟指示器 */
 .steps {
   display: flex;
   justify-content: space-between;
-  margin-bottom: 2rem;
-  padding-bottom: 2rem;
-  border-bottom: 2px solid var(--color-border-light);
   position: relative;
+  margin-bottom: var(--space-8);
 }
 
 .steps::before {
   content: '';
   position: absolute;
-  top: 20px;
-  left: 20%;
-  right: 20%;
+  top: 19px;
+  left: 16.6%;
+  right: 16.6%;
   height: 2px;
   background: var(--color-border);
-  z-index: 0;
 }
 
 .step {
+  position: relative;
   display: flex;
   flex-direction: column;
   align-items: center;
   flex: 1;
-  opacity: 0.4;
-  transition: all 0.4s ease;
-  position: relative;
-  z-index: 1;
-}
-
-.step.active {
-  opacity: 1;
-  transform: scale(1.05);
+  gap: var(--space-2);
 }
 
 .step-number {
-  width: 50px;
-  height: 50px;
-  border-radius: 50%;
-  background: var(--color-border);
   display: flex;
   align-items: center;
   justify-content: center;
-  font-weight: 700;
-  font-size: 1.1rem;
-  margin-bottom: 0.75rem;
-  transition: all 0.4s cubic-bezier(0.4, 0, 0.2, 1);
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.1);
-}
-
-.step.active .step-number {
-  background: var(--color-primary-gradient);
-  color: white;
-  box-shadow: 0 6px 20px rgba(225, 29, 72, 0.4);
-  transform: scale(1.1);
+  width: 40px;
+  height: 40px;
+  border: 2px solid var(--color-border);
+  border-radius: var(--radius-full);
+  background: var(--color-surface);
+  color: var(--color-text-muted);
+  font-weight: var(--font-weight-bold);
 }
 
 .step-label {
-  font-size: 0.95rem;
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-semibold);
   color: var(--color-text-muted);
-  font-weight: 600;
+}
+
+.step.completed .step-number {
+  border-color: var(--color-primary-600);
+  color: var(--color-primary-700);
+}
+
+.step.active .step-number {
+  border-color: var(--color-primary-600);
+  background: var(--color-primary-600);
+  color: #fff;
 }
 
 .step.active .step-label {
-  color: var(--color-primary-500);
+  color: var(--color-primary-700);
 }
 
-/* 表單 */
-.form-group {
-  margin-bottom: 1.75rem;
+.locate-btn {
+  margin-bottom: var(--space-3);
 }
 
-.form-group label {
-  display: block;
-  font-weight: 700;
-  margin-bottom: 0.75rem;
-  color: var(--color-text-primary);
-  font-size: 0.95rem;
-}
-
-.form-group input,
-.form-group select,
-.form-group textarea {
-  width: 100%;
-  padding: 14px 16px;
-  border: 2px solid var(--color-border);
-  border-radius: var(--radius-md);
-  font-size: 1rem;
-  transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
-  background: white;
-}
-
-.form-group input:focus,
-.form-group select:focus,
-.form-group textarea:focus {
-  outline: none;
-  border-color: var(--color-primary-500);
-  box-shadow: 0 0 0 3px var(--color-primary-alpha-10);
-  transform: translateY(-2px);
-}
-
-.form-group textarea {
-  resize: vertical;
-  min-height: 120px;
-  font-family: inherit;
-}
-
-.form-group select {
-  cursor: pointer;
-}
-
-.form-group small {
-  display: block;
-  margin-top: 0.5rem;
-  color: var(--color-text-muted);
-  font-size: 0.85rem;
-  font-weight: 500;
-}
-
-.form-group .hint {
-  color: var(--color-text-muted);
-  font-style: italic;
-  font-weight: 400;
-}
-
-.form-group .success-hint {
-  color: var(--color-success-500);
-  font-weight: 500;
-  margin-top: 8px;
-  display: block;
-}
-
-/* 位置相關樣式 */
-.location-actions {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  margin-bottom: 12px;
-}
-
-.btn-auto-location {
-  padding: 12px 20px;
-  background: var(--color-primary-gradient);
-  color: white;
-  border: none;
-  border-radius: var(--radius-md);
-  font-size: 15px;
-  font-weight: 600;
-  cursor: pointer;
-  transition: all 0.3s ease;
-  box-shadow: 0 4px 15px var(--color-primary-alpha-30);
-}
-
-.btn-auto-location:hover:not(:disabled) {
-  transform: translateY(-2px);
-  box-shadow: 0 6px 20px rgba(225, 29, 72, 0.4);
-}
-
-.btn-auto-location:active:not(:disabled) {
-  transform: translateY(0);
-}
-
-.btn-auto-location:disabled {
-  opacity: 0.6;
-  cursor: not-allowed;
-}
-
-.location-select {
-  width: 100%;
-  padding: 12px 16px;
-  border: 2px solid var(--color-border);
-  border-radius: var(--radius-md);
-  font-size: 15px;
-  transition: all 0.3s ease;
-  background: white;
-  cursor: pointer;
-}
-
-.location-select:focus {
-  outline: none;
-  border-color: var(--color-primary-500);
-  box-shadow: 0 0 0 3px var(--color-primary-alpha-10);
-}
-
-.location-select option {
-  padding: 8px;
-}
-
-.location-select optgroup {
-  font-weight: 600;
-  color: var(--color-primary-500);
-}
-
-/* 按鈕 */
-.button-group {
-  display: flex;
-  gap: 1rem;
-  justify-content: flex-end;
-  margin-top: 2rem;
-}
-
-.error-message {
-  margin-top: 1.5rem;
-  padding: 16px 20px;
-  background: linear-gradient(135deg, rgba(244, 67, 54, 0.1), rgba(233, 30, 99, 0.1));
-  border: 2px solid rgba(244, 67, 54, 0.3);
-  border-radius: var(--radius-md);
-  color: var(--color-error-500);
-  font-weight: 600;
-  animation: shake 0.5s ease;
-}
-
-@keyframes shake {
-  0%,
-  100% {
-    transform: translateX(0);
-  }
-  25% {
-    transform: translateX(-10px);
-  }
-  75% {
-    transform: translateX(10px);
-  }
+.locate-result,
+.form-alert,
+.rejected-notice {
+  margin-top: var(--space-4);
 }
 
 /* 檔案顯示 */
 .profile-header {
   display: flex;
   align-items: center;
-  gap: 2rem;
-  margin-bottom: 2rem;
-  padding-bottom: 2rem;
-  border-bottom: 2px solid var(--color-border-light);
-  position: relative;
+  gap: var(--space-5);
 }
 
-.profile-avatar {
+.avatar {
   flex-shrink: 0;
-  position: relative;
-}
-
-.profile-avatar img,
-.avatar-placeholder {
-  width: 120px;
-  height: 120px;
-  border-radius: 50%;
+  width: 104px;
+  height: 104px;
+  border-radius: var(--radius-full);
   object-fit: cover;
-  border: 4px solid white;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.15);
 }
 
 .avatar-placeholder {
-  background: var(--color-primary-gradient);
-  color: white;
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 3rem;
-  font-weight: 800;
+  background: var(--color-primary-gradient);
+  color: #fff;
+  font-size: 2.5rem;
+  font-weight: var(--font-weight-bold);
 }
 
 .profile-info {
-  flex: 1;
+  min-width: 0;
 }
 
-.profile-info h1 {
-  margin: 0 0 0.75rem 0;
-  font-size: 2rem;
-  font-weight: 800;
-  background: var(--color-primary-gradient);
-  -webkit-background-clip: text;
-  -webkit-text-fill-color: transparent;
-  background-clip: text;
+.profile-name {
+  font-size: var(--font-size-2xl);
+  font-weight: var(--font-weight-extrabold);
+  overflow-wrap: anywhere;
 }
 
-.profile-age,
-.profile-location {
-  margin: 0.5rem 0;
+.profile-age {
+  font-weight: var(--font-weight-normal);
   color: var(--color-text-muted);
-  font-size: 1.05rem;
-  font-weight: 500;
 }
 
-.profile-section {
-  margin-bottom: 2.5rem;
-  animation: slideUp 0.5s ease-out;
+.profile-location {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  color: var(--color-text-muted);
 }
 
-@keyframes slideUp {
-  from {
-    opacity: 0;
-    transform: translateY(20px);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
-}
-
-.profile-section h3 {
-  margin-bottom: 1.25rem;
-  font-size: 1.3rem;
-  font-weight: 800;
-  color: var(--color-text-primary);
+.status-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin-top: var(--space-3);
 }
 
 .bio {
-  color: var(--color-text-muted);
-  line-height: 1.8;
-  font-size: 1.05rem;
-  font-weight: 400;
+  color: var(--color-text-secondary);
+  line-height: var(--line-height-relaxed);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 
 /* 照片網格 */
 .photo-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
-  gap: 1.25rem;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--space-3);
 }
 
 .photo-item {
   position: relative;
   aspect-ratio: 1;
-  border-radius: var(--radius-lg);
+  border-radius: var(--radius-md);
   overflow: hidden;
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.1);
-  transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
-}
-
-.photo-item:hover {
-  transform: translateY(-4px);
-  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.15);
+  background: var(--color-primary-100);
 }
 
 .photo-item img {
+  display: block;
   width: 100%;
   height: 100%;
   object-fit: cover;
-  transition: transform 0.3s ease;
-}
-
-.photo-item:hover img {
-  transform: scale(1.05);
 }
 
 .photo-badge {
   position: absolute;
-  top: 10px;
-  right: 10px;
-  background: var(--color-primary-gradient);
-  color: white;
-  padding: 6px 12px;
-  border-radius: var(--radius-sm);
-  font-size: 0.75rem;
-  font-weight: 700;
-  box-shadow: 0 2px 8px rgba(225, 29, 72, 0.4);
+  top: var(--space-2);
+  left: var(--space-2);
 }
 
-.photo-pending-badge {
-  position: absolute;
-  bottom: 10px;
-  left: 10px;
-  background: rgba(255, 152, 0, 0.92);
-  color: white;
-  padding: 4px 10px;
-  border-radius: var(--radius-sm);
-  font-size: 0.75rem;
-  font-weight: 700;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.2);
+.photo-badge--bottom {
+  top: auto;
+  bottom: var(--space-2);
 }
 
-/* 未通過審核提示 */
-.rejected-notice {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  width: 100%;
-  margin-top: 1rem;
-  padding: 12px 16px;
-  background: linear-gradient(135deg, rgba(255, 152, 0, 0.1), rgba(255, 193, 7, 0.1));
-  border: 1px solid rgba(255, 152, 0, 0.3);
-  border-radius: var(--radius-md);
-  color: #e65100;
-  font-size: 0.9rem;
-  font-weight: 600;
-  text-align: left;
+.notice-link {
+  border: none;
+  background: none;
+  font-weight: var(--font-weight-semibold);
+  text-decoration: underline;
   cursor: pointer;
-  transition: all 0.2s ease;
-}
-
-.rejected-notice:hover {
-  background: linear-gradient(135deg, rgba(255, 152, 0, 0.15), rgba(255, 193, 7, 0.15));
-  transform: translateY(-1px);
-}
-
-/* 興趣標籤 */
-.interests-list {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.75rem;
-}
-
-.interest-tag {
-  padding: 10px 18px;
-  background: linear-gradient(135deg, var(--color-primary-alpha-10), var(--color-primary-alpha-10));
-  border: 1px solid var(--color-primary-alpha-30);
-  border-radius: var(--radius-xl);
-  font-size: 0.95rem;
-  color: var(--color-primary-500);
-  font-weight: 600;
-  transition: all 0.2s ease;
-}
-
-.interest-tag:hover {
-  transform: scale(1.05);
-  background: linear-gradient(135deg, rgba(225, 29, 72, 0.15), rgba(225, 29, 72, 0.15));
 }
 
 /* 偏好設定 */
 .preferences {
-  display: flex;
-  flex-direction: column;
-  gap: 1rem;
+  margin-bottom: var(--space-4);
 }
 
-.pref-item {
+.preferences > div {
   display: flex;
   justify-content: space-between;
-  padding: 12px 16px;
-  background: linear-gradient(135deg, rgba(225, 29, 72, 0.05), rgba(225, 29, 72, 0.05));
-  border-radius: var(--radius-md);
-  border: 1px solid rgba(225, 29, 72, 0.15);
-  transition: all 0.2s ease;
+  gap: var(--space-4);
+  padding: var(--space-3) 0;
+  border-bottom: 1px solid var(--color-border-light);
 }
 
-.pref-item:hover {
-  background: linear-gradient(135deg, rgba(225, 29, 72, 0.08), rgba(225, 29, 72, 0.08));
-  transform: translateX(4px);
-}
-
-.pref-label {
-  font-weight: 700;
+.preferences dt {
   color: var(--color-text-muted);
-  font-size: 0.95rem;
 }
 
-.pref-value {
-  color: var(--color-text-primary);
-  font-weight: 600;
-  font-size: 0.95rem;
-}
-
-/* 狀態標籤 */
-.status-badges {
-  display: flex;
-  gap: 1rem;
-  flex-wrap: wrap;
-}
-
-.badge {
-  padding: 10px 18px;
-  border-radius: var(--radius-xl);
-  font-size: 0.9rem;
-  font-weight: 700;
-  transition: all 0.2s ease;
-}
-
-.badge:hover {
-  transform: scale(1.05);
-}
-
-.badge-success {
-  background: linear-gradient(135deg, rgba(76, 175, 80, 0.15), rgba(102, 187, 106, 0.15));
-  color: #2e7d32;
-  border: 2px solid rgba(76, 175, 80, 0.3);
-}
-
-.badge-warning {
-  background: linear-gradient(135deg, rgba(255, 152, 0, 0.15), rgba(255, 193, 7, 0.15));
-  color: #e65100;
-  border: 2px solid rgba(255, 152, 0, 0.3);
-}
-
-.badge-inactive {
-  background: rgba(0, 0, 0, 0.05);
-  color: var(--color-text-muted);
-  border: 2px solid rgba(0, 0, 0, 0.1);
-}
-
-/* 響應式 */
-@media (max-width: 768px) {
-  .card {
-    padding: 1.5rem;
-  }
-
-  .profile-header {
-    flex-direction: column;
-    text-align: center;
-    gap: 1.5rem;
-  }
-
-  .profile-avatar img,
-  .avatar-placeholder {
-    width: 100px;
-    height: 100px;
-  }
-
-  .avatar-placeholder {
-    font-size: 2.5rem;
-  }
-
-  .profile-info h1 {
-    font-size: 1.75rem;
-  }
-
-  .steps {
-    flex-direction: column;
-    gap: 1.5rem;
-  }
-
-  .steps::before {
-    display: none;
-  }
-
-  .step-number {
-    width: 45px;
-    height: 45px;
-    font-size: 1rem;
-  }
-
-  .button-group {
-    flex-direction: column;
-  }
-
-  .photo-grid {
-    grid-template-columns: repeat(2, 1fr);
-    gap: 1rem;
-  }
-
-  .status-badges {
-    flex-direction: column;
-  }
+.preferences dd {
+  font-weight: var(--font-weight-semibold);
 }
 
 @media (max-width: 480px) {
-  .profile-page {
-    padding: 16px;
-  }
-
-  .card {
-    padding: 1.25rem;
-    border-radius: 12px;
-  }
-
-  .empty-state h1 {
-    font-size: 2rem;
-  }
-
-  .subtitle {
-    font-size: 1rem;
-  }
-
-  .welcome-heart {
-    font-size: 4rem;
-  }
-
-  .profile-section h3 {
-    font-size: 1.1rem;
+  .avatar {
+    width: 80px;
+    height: 80px;
   }
 
   .photo-grid {
-    grid-template-columns: 1fr;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 </style>

@@ -1,82 +1,65 @@
 <template>
-  <div class="admin-login-page">
-    <div class="login-container">
-      <div class="login-header">
-        <h1>MergeMeet 管理後台</h1>
-        <p>管理員登入</p>
-      </div>
+  <AuthLayout title="管理後台" subtitle="請使用管理員帳號登入">
+    <form @submit.prevent="handleLogin">
+      <FloatingInput
+        id="admin-email"
+        v-model="formData.email"
+        label="Email"
+        type="email"
+        autocomplete="email"
+        :disabled="loading"
+        :required="true"
+      />
+      <FloatingInput
+        id="admin-password"
+        v-model="formData.password"
+        label="密碼"
+        type="password"
+        autocomplete="current-password"
+        :disabled="loading"
+        :required="true"
+        :error="error"
+        :show-password-toggle="true"
+      />
 
-      <n-form
-        ref="formRef"
-        :model="formData"
-        :rules="rules"
-        label-placement="top"
-        require-mark-placement="right-hanging"
+      <AnimatedButton
+        type="submit"
+        block
+        :disabled="!formData.email || !formData.password"
+        :loading="loading"
       >
-        <n-form-item label="Email" path="email">
-          <n-input
-            v-model:value="formData.email"
-            placeholder="請輸入管理員 Email"
-            type="text"
-            @keydown.enter="handleLogin"
-          />
-        </n-form-item>
-
-        <n-form-item label="密碼" path="password">
-          <n-input
-            v-model:value="formData.password"
-            placeholder="請輸入密碼"
-            type="password"
-            show-password-on="click"
-            @keydown.enter="handleLogin"
-          />
-        </n-form-item>
-
-        <n-button type="primary" block size="large" :loading="loading" @click="handleLogin">
-          登入管理後台
-        </n-button>
-      </n-form>
-    </div>
-  </div>
+        登入管理後台
+      </AnimatedButton>
+    </form>
+  </AuthLayout>
 </template>
 
 <script setup>
 import { apiErrorMessage } from '@/utils/apiError'
 import { ref } from 'vue'
 import { useRouter } from 'vue-router'
-import { NForm, NFormItem, NInput, NButton, useMessage } from 'naive-ui'
 import apiClient from '@/api/client'
 import { useUserStore } from '@/stores/user'
+import AuthLayout from '@/components/layout/AuthLayout.vue'
+import AnimatedButton from '@/components/ui/AnimatedButton.vue'
+import FloatingInput from '@/components/ui/FloatingInput.vue'
 import { logger } from '@/utils/logger'
 
 const router = useRouter()
-const message = useMessage()
 const userStore = useUserStore()
 
-const formRef = ref(null)
 const loading = ref(false)
+const error = ref('')
 const formData = ref({
   email: '',
   password: ''
 })
 
-const rules = {
-  email: [
-    { required: true, message: '請輸入 Email', trigger: 'blur' },
-    { type: 'email', message: '請輸入有效的 Email', trigger: ['blur', 'input'] }
-  ],
-  password: [
-    { required: true, message: '請輸入密碼', trigger: 'blur' },
-    { min: 6, message: '密碼至少 6 個字元', trigger: ['blur', 'input'] }
-  ]
-}
-
 const handleLogin = async () => {
+  error.value = ''
+  loading.value = true
+
   try {
-    await formRef.value?.validate()
-
-    loading.value = true
-
     // 調用管理員登入 API
     const response = await apiClient.post('/auth/admin-login', {
       email: formData.value.email,
@@ -91,50 +74,12 @@ const handleLogin = async () => {
     // 初始化用戶狀態（is_admin 會從 token 解析）
     userStore.initializeFromToken()
 
-    message.success('登入成功')
     router.push('/admin')
-  } catch (error) {
-    logger.error('登入失敗:', error)
-    message.error(apiErrorMessage(error, '登入失敗'))
+  } catch (err) {
+    logger.error('管理員登入失敗:', err)
+    error.value = apiErrorMessage(err, '登入失敗，請稍後再試')
   } finally {
     loading.value = false
   }
 }
 </script>
-
-<style scoped>
-.admin-login-page {
-  min-height: 100vh;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background: var(--color-primary-gradient);
-  padding: 20px;
-}
-
-.login-container {
-  background: white;
-  border-radius: 16px;
-  padding: 40px;
-  width: 100%;
-  max-width: 420px;
-  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.3);
-}
-
-.login-header {
-  text-align: center;
-  margin-bottom: 32px;
-}
-
-.login-header h1 {
-  font-size: 28px;
-  font-weight: 700;
-  color: var(--color-text-primary);
-  margin-bottom: 8px;
-}
-
-.login-header p {
-  font-size: 16px;
-  color: var(--color-text-muted);
-}
-</style>

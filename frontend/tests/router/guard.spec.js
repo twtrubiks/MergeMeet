@@ -26,13 +26,16 @@ vi.mock('@/stores/profile', () => ({
 
 vi.mock('@/views/Home.vue', () => ({ default: { template: '<div>home</div>' } }))
 vi.mock('@/views/Login.vue', () => ({ default: { template: '<div>login</div>' } }))
+vi.mock('@/views/Discovery.vue', () => ({ default: { template: '<div>discovery</div>' } }))
+vi.mock('@/views/admin/AdminDashboard.vue', () => ({ default: { template: '<div>admin</div>' } }))
 
-function makeToken(expOffsetSeconds) {
+function makeToken(expOffsetSeconds, claims = {}) {
   const payload = {
     sub: 'user-1',
     email: 'u@example.com',
     email_verified: true,
-    exp: Math.floor(Date.now() / 1000) + expOffsetSeconds
+    exp: Math.floor(Date.now() / 1000) + expOffsetSeconds,
+    ...claims
   }
   const b64 = (obj) =>
     btoa(JSON.stringify(obj)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
@@ -69,14 +72,14 @@ describe('Router Guard：靜默續期', () => {
     userStore = (await import('@/stores/user')).useUserStore()
   })
 
-  it('公開頁（首頁）重整時 token 已過期 → 仍會靜默續期並恢復登入狀態', async () => {
+  it('公開頁（首頁）重整時 token 已過期 → 仍會靜默續期，恢復登入後進探索頁', async () => {
     refreshSucceeds()
 
     await router.push('/')
 
     expect(refreshAuthToken).toHaveBeenCalledTimes(1)
     expect(userStore.isAuthenticated).toBe(true)
-    expect(router.currentRoute.value.path).toBe('/')
+    expect(router.currentRoute.value.path).toBe('/discovery')
   })
 
   it('受保護頁續期成功 → 放行', async () => {
@@ -125,5 +128,42 @@ describe('Router Guard：靜默續期', () => {
 
     expect(refreshAuthToken).not.toHaveBeenCalled()
     expect(router.currentRoute.value.path).toBe('/login')
+  })
+})
+
+describe('Router Guard：首頁、登入、註冊只給未登入者', () => {
+  async function routerWithToken(token) {
+    vi.clearAllMocks()
+    vi.resetModules()
+    setActivePinia(createPinia())
+    localStorage.getItem.mockImplementation((key) => (key === 'access_token' ? token : null))
+    const router = (await import('@/router')).default
+    // 對應 App.vue 掛載時的初始化，守衛需要 user 的驗證狀態與管理員身分
+    ;(await import('@/stores/user')).useUserStore().initializeFromToken()
+    return router
+  }
+
+  it.each(['/', '/login', '/register'])('已登入用戶訪問 %s → 探索頁', async (path) => {
+    const router = await routerWithToken(FRESH_TOKEN)
+
+    await router.push(path)
+
+    expect(router.currentRoute.value.path).toBe('/discovery')
+  })
+
+  it('已登入的管理員訪問首頁 → 管理後台', async () => {
+    const router = await routerWithToken(makeToken(1800, { is_admin: true }))
+
+    await router.push('/')
+
+    expect(router.currentRoute.value.path).toBe('/admin')
+  })
+
+  it('未登入訪問首頁 → 留在首頁', async () => {
+    const router = await routerWithToken(null)
+
+    await router.push('/')
+
+    expect(router.currentRoute.value.path).toBe('/')
   })
 })

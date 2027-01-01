@@ -11,7 +11,7 @@
 
         <div
           v-if="currentConversation"
-          class="chat-user-info clickable"
+          class="chat-user-info"
           role="button"
           tabindex="0"
           :aria-label="`查看 ${currentConversation.other_user_name} 的詳情`"
@@ -51,7 +51,11 @@
       <!-- 訊息列表 -->
       <div ref="messageListRef" class="message-list" @scroll="handleScroll">
         <div v-if="!chatStore.currentMessages.length" class="empty-state">
-          <n-empty description="還沒有訊息，開始聊天吧！" />
+          <EmptyState
+            icon="chatbubbles"
+            title="還沒有訊息"
+            message="打個招呼，或從你們的共同興趣聊起"
+          />
         </div>
 
         <div v-else class="messages-container">
@@ -125,7 +129,7 @@
 
       <!-- WebSocket 連接狀態提示（只在初始化完成後顯示，避免初始連接時閃現） -->
       <div v-if="!isInitializing && !wsStore.isConnected" class="connection-warning">
-        <n-alert type="warning" :show-icon="false"> 連接已斷開，正在重新連接... </n-alert>
+        <InlineAlert tone="warning">即時連線已中斷，正在重新連接...</InlineAlert>
       </div>
     </n-spin>
 
@@ -149,22 +153,13 @@
 import { apiErrorMessage, errorMessage } from '@/utils/apiError'
 import { ref, computed, onMounted, onUnmounted, nextTick, watch, h } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import {
-  NButton,
-  NIcon,
-  NAvatar,
-  NInput,
-  NEmpty,
-  NSpin,
-  NAlert,
-  NDropdown,
-  useMessage,
-  useDialog
-} from 'naive-ui'
+import { NButton, NIcon, NAvatar, NInput, NSpin, NDropdown, useMessage, useDialog } from 'naive-ui'
 // 保留 NIcon 和圖標導入用於 h() 渲染 dropdown 選項（n-dropdown API 要求）
 import { BanOutline, AlertCircleOutline } from '@vicons/ionicons5'
 import { useChatStore } from '@/stores/chat'
+import EmptyState from '@/components/ui/EmptyState.vue'
 import Icon from '@/components/ui/Icon.vue'
+import InlineAlert from '@/components/ui/InlineAlert.vue'
 import { useUserStore } from '@/stores/user'
 import { useSafetyStore } from '@/stores/safety'
 import { useWebSocketStore } from '@/stores/websocket'
@@ -614,8 +609,11 @@ onUnmounted(() => {
 .chat-page {
   display: flex;
   flex-direction: column;
-  height: 100vh;
-  background-color: var(--color-background-light);
+  height: calc(100dvh - var(--navbar-height));
+  max-width: var(--page-medium);
+  margin: 0 auto;
+  background-color: var(--color-surface);
+  border-inline: 1px solid var(--color-border-light);
 }
 
 /* 修復 n-spin 組件破壞 flex 佈局的問題 */
@@ -631,126 +629,54 @@ onUnmounted(() => {
 .chat-header {
   display: flex;
   align-items: center;
-  padding: var(--space-3) var(--space-4);
-  background-color: var(--color-surface);
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
   border-bottom: 1px solid var(--color-border-light);
-  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.05);
-  gap: var(--space-3);
 }
 
-.back-button {
-  font-size: var(--font-size-2xl);
+.back-button,
+.more-button {
+  flex-shrink: 0;
+  min-width: var(--touch-target-min);
+  min-height: var(--touch-target-min);
 }
 
 .chat-user-info {
   display: flex;
   align-items: center;
-  gap: var(--space-3);
   flex: 1;
-}
-
-.chat-user-info.clickable {
+  gap: var(--space-3);
+  min-width: 0;
+  padding: var(--space-2);
+  border-radius: var(--radius-md);
   cursor: pointer;
-  padding: 8px;
-  margin: -8px;
-  border-radius: var(--radius-sm);
-  transition: background-color 0.2s;
+  transition: background-color var(--duration-normal);
 }
 
-.chat-user-info.clickable:hover {
-  background-color: rgba(0, 0, 0, 0.04);
+.chat-user-info:hover {
+  background-color: var(--color-surface-muted);
+}
+
+.user-details {
+  min-width: 0;
+}
+
+.user-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: var(--font-weight-bold);
 }
 
 .user-hint {
   font-size: var(--font-size-xs);
   color: var(--color-text-muted);
-  margin-top: 2px;
-}
-
-.more-button {
-  font-size: var(--font-size-2xl);
-  flex-shrink: 0;
-}
-
-.user-details {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-
-.user-name {
-  font-size: var(--font-size-base);
-  font-weight: 600;
-  color: var(--color-text-primary);
-}
-
-/* 打字指示器（固定在輸入框上方） */
-.typing-indicator-fixed {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  padding: var(--space-2) var(--space-4);
-  background: var(--color-primary-alpha-10);
-  border-left: 3px solid var(--color-primary-500);
-  font-size: var(--font-size-sm);
-  color: var(--color-primary-500);
-  animation: slideDown 0.3s ease;
-}
-
-.typing-dots {
-  display: flex;
-  gap: var(--space-1);
-}
-
-.typing-dots span {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background-color: var(--color-primary-500);
-  animation: typing 1.4s infinite;
-}
-
-.typing-dots span:nth-child(2) {
-  animation-delay: 0.2s;
-}
-
-.typing-dots span:nth-child(3) {
-  animation-delay: 0.4s;
-}
-
-.typing-text {
-  font-weight: 500;
-}
-
-@keyframes typing {
-  0%,
-  60%,
-  100% {
-    transform: translateY(0);
-    opacity: 0.7;
-  }
-  30% {
-    transform: translateY(-6px);
-    opacity: 1;
-  }
-}
-
-@keyframes slideDown {
-  from {
-    opacity: 0;
-    transform: translateY(-10px);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
 }
 
 .message-list {
   flex: 1;
   overflow-y: auto;
   padding: var(--space-4);
-  background-color: var(--color-background-light);
 }
 
 .empty-state {
@@ -765,31 +691,67 @@ onUnmounted(() => {
   flex-direction: column;
 }
 
-.loading-more {
+.loading-more,
+.no-more {
   display: flex;
   align-items: center;
   justify-content: center;
   gap: var(--space-2);
   padding: var(--space-3);
   color: var(--color-text-muted);
-  font-size: var(--font-size-sm);
+  font-size: 0.8125rem;
 }
 
-.no-more {
+/* 打字指示器（固定在輸入框上方） */
+.typing-indicator-fixed {
   display: flex;
-  justify-content: center;
-  padding: var(--space-3);
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-4);
+  font-size: var(--font-size-sm);
   color: var(--color-text-muted);
-  font-size: var(--font-size-xs);
+}
+
+.typing-dots {
+  display: flex;
+  gap: var(--space-1);
+}
+
+.typing-dots span {
+  width: 6px;
+  height: 6px;
+  border-radius: var(--radius-full);
+  background-color: var(--color-primary-500);
+  animation: typing 1.4s infinite;
+}
+
+.typing-dots span:nth-child(2) {
+  animation-delay: 0.2s;
+}
+
+.typing-dots span:nth-child(3) {
+  animation-delay: 0.4s;
+}
+
+@keyframes typing {
+  0%,
+  60%,
+  100% {
+    transform: translateY(0);
+    opacity: 0.6;
+  }
+  30% {
+    transform: translateY(-5px);
+    opacity: 1;
+  }
 }
 
 .chat-input-area {
   display: flex;
-  gap: var(--space-3);
-  padding: var(--space-3) var(--space-4);
-  background-color: var(--color-surface);
-  border-top: 1px solid var(--color-border-light);
   align-items: flex-end;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-3) calc(var(--space-3) + env(safe-area-inset-bottom, 0px));
+  border-top: 1px solid var(--color-border-light);
 }
 
 .chat-input-area :deep(.n-input) {
@@ -802,29 +764,11 @@ onUnmounted(() => {
 
 .connection-warning {
   position: fixed;
-  bottom: 80px;
+  bottom: 88px;
   left: 50%;
   transform: translateX(-50%);
-  z-index: 1000;
-  width: 90%;
+  z-index: var(--z-sticky);
+  width: calc(100% - var(--space-8));
   max-width: 400px;
-}
-
-/* 滾動條樣式 */
-.message-list::-webkit-scrollbar {
-  width: 6px;
-}
-
-.message-list::-webkit-scrollbar-track {
-  background: transparent;
-}
-
-.message-list::-webkit-scrollbar-thumb {
-  background: var(--color-border);
-  border-radius: 3px;
-}
-
-.message-list::-webkit-scrollbar-thumb:hover {
-  background: var(--color-text-light);
 }
 </style>

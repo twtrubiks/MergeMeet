@@ -1,530 +1,289 @@
 <template>
-  <div class="admin-dashboard">
-    <!-- 頂部導航 -->
-    <div class="admin-header">
-      <h1>MergeMeet 管理後台</h1>
-      <div class="header-actions">
-        <span class="admin-email">{{ userStore.user?.email }}</span>
+  <div class="page page--wide">
+    <PageHeader title="管理後台" :subtitle="userStore.user?.email">
+      <template #actions>
         <n-button @click="handleLogout">登出</n-button>
-      </div>
-    </div>
+      </template>
+    </PageHeader>
 
-    <!-- Tab 導航 -->
-    <div class="admin-tabs">
-      <n-tabs v-model:value="activeTab" type="line" animated @update:value="handleTabChange">
-        <n-tab-pane name="dashboard">
-          <template #tab>
-            <span class="tab-label"><Icon name="stats" size="sm" decorative /> 儀表板</span>
-          </template>
-          <div class="tab-content">
-            <!-- 統計卡片 -->
-            <div class="stats-section">
-              <h2>系統統計</h2>
-              <div class="stats-grid">
-                <div class="stat-card">
-                  <div class="stat-icon">
-                    <Icon name="people" size="lg" decorative />
-                  </div>
-                  <div class="stat-info">
-                    <div class="stat-value">{{ stats.total_users }}</div>
-                    <div class="stat-label">總用戶數</div>
-                  </div>
-                </div>
+    <n-tabs v-model:value="activeTab" type="line" animated @update:value="handleTabChange">
+      <!-- 儀表板 -->
+      <n-tab-pane name="dashboard" tab="儀表板">
+        <StatGrid :items="systemStats" />
 
-                <div class="stat-card">
-                  <div class="stat-icon">
-                    <Icon name="checkmark-done" size="lg" decorative />
-                  </div>
-                  <div class="stat-info">
-                    <div class="stat-value">{{ stats.active_users }}</div>
-                    <div class="stat-label">活躍用戶</div>
-                  </div>
-                </div>
+        <div class="section-header">
+          <h2>舉報管理</h2>
+          <n-button @click="refreshReports">重新整理</n-button>
+        </div>
 
-                <div class="stat-card">
-                  <div class="stat-icon">
-                    <Icon name="heart-half" size="lg" decorative />
-                  </div>
-                  <div class="stat-info">
-                    <div class="stat-value">{{ stats.active_matches }}</div>
-                    <div class="stat-label">活躍配對</div>
-                  </div>
-                </div>
+        <n-spin :show="loading">
+          <EmptyState
+            v-if="reports.length === 0"
+            icon="flag"
+            title="沒有待處理的舉報"
+            message="新的舉報會出現在這裡"
+          />
 
-                <div class="stat-card">
-                  <div class="stat-icon">
-                    <Icon name="chatbubbles" size="lg" decorative />
-                  </div>
-                  <div class="stat-info">
-                    <div class="stat-value">{{ stats.total_messages }}</div>
-                    <div class="stat-label">訊息總數</div>
-                  </div>
-                </div>
-
-                <div class="stat-card warning">
-                  <div class="stat-icon">
-                    <Icon name="flag" size="lg" decorative />
-                  </div>
-                  <div class="stat-info">
-                    <div class="stat-value">{{ stats.pending_reports }}</div>
-                    <div class="stat-label">待處理舉報</div>
-                  </div>
-                </div>
-
-                <div class="stat-card danger">
-                  <div class="stat-icon">
-                    <Icon name="ban" size="lg" decorative />
-                  </div>
-                  <div class="stat-info">
-                    <div class="stat-value">{{ stats.banned_users }}</div>
-                    <div class="stat-label">被封禁用戶</div>
-                  </div>
-                </div>
-              </div>
+          <div v-for="report in reports" v-else :key="report.id" class="card">
+            <div class="record-header">
+              <h3>{{ formatReportType(report.report_type) }}</h3>
+              <n-tag :type="getStatusColor(report.status)" size="small">
+                {{ formatStatus(report.status) }}
+              </n-tag>
             </div>
 
-            <!-- 舉報管理 -->
-            <div class="reports-section">
-              <div class="section-header">
-                <h2>舉報管理</h2>
-                <n-button @click="refreshReports">刷新</n-button>
-              </div>
+            <dl class="record-fields">
+              <dt>舉報者</dt>
+              <dd>{{ report.reporter_email }}</dd>
+              <dt>被舉報者</dt>
+              <dd>{{ report.reported_user_email }}</dd>
+              <dt>原因</dt>
+              <dd>{{ report.reason }}</dd>
+              <dt>時間</dt>
+              <dd>{{ formatDate(report.created_at) }}</dd>
+            </dl>
 
-              <n-spin :show="loading">
-                <ErrorState
-                  v-if="reports.length === 0"
-                  variant="info"
-                  title="暫無待處理舉報"
-                  message="目前沒有需要處理的舉報，系統運作正常"
-                  :show-retry="false"
-                  :icon-size="48"
-                />
-
-                <div v-else class="reports-list">
-                  <div v-for="report in reports" :key="report.id" class="report-item">
-                    <div class="report-header">
-                      <n-tag :type="getReportTypeColor(report.report_type)">
-                        {{ formatReportType(report.report_type) }}
-                      </n-tag>
-                      <n-tag :type="getStatusColor(report.status)">
-                        {{ formatStatus(report.status) }}
-                      </n-tag>
-                    </div>
-
-                    <div class="report-body">
-                      <p><strong>舉報者:</strong> {{ report.reporter_email }}</p>
-                      <p><strong>被舉報:</strong> {{ report.reported_user_email }}</p>
-                      <p><strong>原因:</strong> {{ report.reason }}</p>
-                      <p class="report-time">{{ formatDate(report.created_at) }}</p>
-                    </div>
-
-                    <div v-if="report.status === 'PENDING'" class="report-actions">
-                      <n-button
-                        size="small"
-                        type="success"
-                        @click="() => reviewReport(report.id, 'APPROVED', 'WARNING')"
-                      >
-                        批准 (警告)
-                      </n-button>
-                      <n-button
-                        size="small"
-                        type="error"
-                        @click="() => reviewReport(report.id, 'APPROVED', 'BAN_USER')"
-                      >
-                        批准 (封禁)
-                      </n-button>
-                      <n-button
-                        size="small"
-                        @click="() => reviewReport(report.id, 'REJECTED', 'NO_ACTION')"
-                      >
-                        拒絕
-                      </n-button>
-                    </div>
-                  </div>
-                </div>
-              </n-spin>
+            <div v-if="report.status === 'PENDING'" class="record-actions">
+              <n-button @click="() => reviewReport(report.id, 'REJECTED', 'NO_ACTION')">
+                拒絕
+              </n-button>
+              <n-button
+                type="primary"
+                @click="() => reviewReport(report.id, 'APPROVED', 'WARNING')"
+              >
+                批准（警告）
+              </n-button>
+              <n-button type="error" @click="() => reviewReport(report.id, 'APPROVED', 'BAN_USER')">
+                批准（封禁）
+              </n-button>
             </div>
           </div>
-        </n-tab-pane>
+        </n-spin>
+      </n-tab-pane>
 
-        <n-tab-pane name="moderation">
-          <template #tab>
-            <span class="tab-label"
-              ><Icon name="shield-check" size="sm" decorative /> 內容審核</span
-            >
-          </template>
-          <div class="tab-content">
-            <!-- 審核統計 -->
-            <div class="moderation-stats">
-              <h2>審核統計</h2>
-              <div class="stats-grid">
-                <div class="stat-card">
-                  <div class="stat-icon">
-                    <Icon name="document-text" size="lg" decorative />
-                  </div>
-                  <div class="stat-info">
-                    <div class="stat-value">{{ moderationStats.total_sensitive_words }}</div>
-                    <div class="stat-label">敏感詞總數</div>
-                  </div>
-                </div>
-                <div class="stat-card">
-                  <div class="stat-icon">
-                    <Icon name="checkmark-done" size="lg" decorative />
-                  </div>
-                  <div class="stat-info">
-                    <div class="stat-value">{{ moderationStats.active_sensitive_words }}</div>
-                    <div class="stat-label">啟用敏感詞</div>
-                  </div>
-                </div>
-                <div class="stat-card warning">
-                  <div class="stat-icon">
-                    <Icon name="hourglass" size="lg" decorative />
-                  </div>
-                  <div class="stat-info">
-                    <div class="stat-value">{{ moderationStats.pending_appeals }}</div>
-                    <div class="stat-label">待審核申訴</div>
-                  </div>
-                </div>
-                <div class="stat-card">
-                  <div class="stat-icon">
-                    <Icon name="stats" size="lg" decorative />
-                  </div>
-                  <div class="stat-info">
-                    <div class="stat-value">{{ moderationStats.total_violations_today }}</div>
-                    <div class="stat-label">今日違規</div>
-                  </div>
-                </div>
-              </div>
-            </div>
+      <!-- 內容審核 -->
+      <n-tab-pane name="moderation" tab="內容審核">
+        <StatGrid :items="wordStats" />
 
-            <!-- 敏感詞管理 -->
-            <div class="sensitive-words-section">
-              <div class="section-header">
-                <h2>敏感詞管理</h2>
-                <n-button type="primary" @click="showAddWordModal = true">新增敏感詞</n-button>
-              </div>
+        <div class="section-header">
+          <h2>敏感詞管理</h2>
+          <n-button type="primary" @click="showAddWordModal = true">新增敏感詞</n-button>
+        </div>
 
-              <div class="filter-bar">
-                <n-select
-                  v-model:value="wordFilters.category"
-                  placeholder="選擇分類"
-                  :options="categoryOptions"
-                  style="width: 200px"
-                  clearable
-                  @update:value="() => loadSensitiveWords(true)"
-                />
-                <n-select
-                  v-model:value="wordFilters.is_active"
-                  placeholder="選擇狀態"
-                  :options="activeOptions"
-                  style="width: 150px"
-                  clearable
-                  @update:value="() => loadSensitiveWords(true)"
-                />
-              </div>
+        <div class="filter-bar">
+          <n-select
+            v-model:value="wordFilters.category"
+            class="filter-select"
+            placeholder="選擇分類"
+            :options="categoryOptions"
+            clearable
+            @update:value="() => loadSensitiveWords(true)"
+          />
+          <n-select
+            v-model:value="wordFilters.is_active"
+            class="filter-select"
+            placeholder="選擇狀態"
+            :options="activeOptions"
+            clearable
+            @update:value="() => loadSensitiveWords(true)"
+          />
+        </div>
 
-              <n-spin :show="loadingWords">
-                <n-data-table
-                  :columns="wordColumns"
-                  :data="sensitiveWords"
-                  :pagination="wordPagination"
-                  :bordered="false"
-                  @update:page="handleWordPageChange"
-                />
-              </n-spin>
-            </div>
-          </div>
-        </n-tab-pane>
+        <n-spin :show="loadingWords">
+          <n-data-table
+            class="table-card"
+            :columns="wordColumns"
+            :data="sensitiveWords"
+            :pagination="wordPagination"
+            :bordered="false"
+            :scroll-x="960"
+            @update:page="handleWordPageChange"
+          />
+        </n-spin>
+      </n-tab-pane>
 
-        <n-tab-pane name="appeals">
-          <template #tab>
-            <span class="tab-label">
-              <Icon name="clipboard" size="sm" decorative /> 申訴管理
-              <span v-if="moderationStats.pending_appeals > 0" class="tab-badge">
-                {{ moderationStats.pending_appeals }}
-              </span>
+      <!-- 申訴管理 -->
+      <n-tab-pane name="appeals">
+        <template #tab>
+          <span class="tab-label">
+            申訴管理
+            <span v-if="moderationStats.pending_appeals > 0" class="tab-badge">
+              {{ moderationStats.pending_appeals }}
             </span>
-          </template>
-          <div class="tab-content">
-            <!-- 內容申訴管理 -->
-            <div class="appeals-section">
-              <div class="section-header">
-                <h2>內容申訴管理</h2>
-                <n-button @click="refreshAppeals">刷新</n-button>
-              </div>
+          </span>
+        </template>
 
-              <n-spin :show="loadingAppeals">
-                <ErrorState
-                  v-if="appeals.length === 0"
-                  variant="info"
-                  title="暫無待處理申訴"
-                  message="目前沒有需要處理的內容申訴"
-                  :show-retry="false"
-                  :icon-size="48"
-                />
+        <div class="section-header first">
+          <h2>內容申訴</h2>
+          <n-button @click="refreshAppeals">重新整理</n-button>
+        </div>
 
-                <div v-else class="appeals-list">
-                  <div v-for="appeal in appeals" :key="appeal.id" class="appeal-item">
-                    <div class="appeal-header">
-                      <n-tag :type="getAppealTypeColor(appeal.appeal_type)">
-                        {{ formatAppealType(appeal.appeal_type) }}
-                      </n-tag>
-                      <n-tag :type="getAppealStatusColor(appeal.status)">
-                        {{ formatAppealStatus(appeal.status) }}
-                      </n-tag>
-                    </div>
+        <n-spin :show="loadingAppeals">
+          <EmptyState
+            v-if="appeals.length === 0"
+            icon="clipboard"
+            title="沒有待處理的申訴"
+            message="新的內容申訴會出現在這裡"
+          />
 
-                    <div class="appeal-body">
-                      <p><strong>用戶 ID:</strong> {{ appeal.user_id }}</p>
-                      <p><strong>被拒絕的內容:</strong> {{ appeal.rejected_content }}</p>
-                      <div v-if="appeal.appeal_type === 'PHOTO'" class="appeal-photo">
-                        <img
-                          v-if="
-                            appealPhotoUrls[appeal.id] && appealPhotoUrls[appeal.id] !== 'error'
-                          "
-                          :src="appealPhotoUrls[appeal.id]"
-                          alt="申訴照片（隔離區）"
-                        />
-                        <p v-else class="appeal-photo-missing">📷 隔離照片已清除或不存在</p>
-                      </div>
-                      <p><strong>觸發的違規:</strong> {{ appeal.violations }}</p>
-                      <p><strong>申訴理由:</strong> {{ appeal.reason }}</p>
-                      <p class="appeal-time">{{ formatDate(appeal.created_at) }}</p>
-                    </div>
-
-                    <div v-if="appeal.status === 'PENDING'" class="appeal-actions">
-                      <n-input
-                        v-model:value="appealResponses[appeal.id]"
-                        type="textarea"
-                        placeholder="輸入管理員回覆（至少 10 字）..."
-                        :rows="2"
-                        style="margin-bottom: 8px"
-                      />
-                      <div class="action-buttons">
-                        <n-button
-                          size="small"
-                          type="success"
-                          @click="() => reviewAppeal(appeal.id, 'APPROVED')"
-                        >
-                          批准申訴
-                        </n-button>
-                        <n-button
-                          size="small"
-                          type="error"
-                          @click="() => reviewAppeal(appeal.id, 'REJECTED')"
-                        >
-                          拒絕申訴
-                        </n-button>
-                      </div>
-                    </div>
-
-                    <div
-                      v-if="appeal.status !== 'PENDING' && appeal.admin_response"
-                      class="admin-response"
-                    >
-                      <p><strong>管理員回覆:</strong> {{ appeal.admin_response }}</p>
-                      <p class="response-time">{{ formatDate(appeal.reviewed_at) }}</p>
-                    </div>
-                  </div>
-                </div>
-              </n-spin>
-            </div>
-          </div>
-        </n-tab-pane>
-
-        <n-tab-pane name="users">
-          <template #tab>
-            <span class="tab-label"><Icon name="people" size="sm" decorative /> 用戶管理</span>
-          </template>
-          <div class="tab-content">
-            <!-- 用戶管理統計 -->
-            <div class="users-stats-section">
-              <h2>用戶統計</h2>
-              <div class="stats-grid">
-                <div class="stat-card">
-                  <div class="stat-icon">
-                    <Icon name="people" size="lg" decorative />
-                  </div>
-                  <div class="stat-info">
-                    <div class="stat-value">{{ stats.total_users }}</div>
-                    <div class="stat-label">總用戶數</div>
-                  </div>
-                </div>
-                <div class="stat-card">
-                  <div class="stat-icon">
-                    <Icon name="checkmark-done" size="lg" decorative />
-                  </div>
-                  <div class="stat-info">
-                    <div class="stat-value">{{ stats.active_users }}</div>
-                    <div class="stat-label">活躍用戶</div>
-                  </div>
-                </div>
-                <div class="stat-card danger">
-                  <div class="stat-icon">
-                    <Icon name="ban" size="lg" decorative />
-                  </div>
-                  <div class="stat-info">
-                    <div class="stat-value">{{ stats.banned_users }}</div>
-                    <div class="stat-label">被封禁用戶</div>
-                  </div>
-                </div>
-              </div>
+          <div v-for="appeal in appeals" v-else :key="appeal.id" class="card">
+            <div class="record-header">
+              <h3>{{ formatAppealType(appeal.appeal_type) }}申訴</h3>
+              <n-tag :type="getAppealStatusColor(appeal.status)" size="small">
+                {{ formatAppealStatus(appeal.status) }}
+              </n-tag>
             </div>
 
-            <!-- 用戶搜尋和篩選 -->
-            <div class="users-management-section">
-              <div class="section-header">
-                <h2>用戶列表</h2>
-                <n-button @click="refreshUsers">刷新</n-button>
-              </div>
-
-              <div class="filter-bar">
-                <n-input
-                  v-model:value="userFilters.search"
-                  placeholder="搜尋 Email..."
-                  style="width: 300px"
-                  clearable
-                  @keyup.enter="() => loadUsers(true)"
-                >
-                  <template #prefix><Icon name="search" size="sm" decorative /></template>
-                </n-input>
-                <n-select
-                  v-model:value="userFilters.is_active"
-                  placeholder="選擇狀態"
-                  :options="userStatusOptions"
-                  style="width: 150px"
-                  clearable
-                  @update:value="() => loadUsers(true)"
-                />
-                <n-button type="primary" @click="() => loadUsers(true)">搜尋</n-button>
-              </div>
-
-              <n-spin :show="loadingUsers">
-                <n-data-table
-                  :columns="userColumns"
-                  :data="users"
-                  :pagination="userPagination"
-                  :bordered="false"
-                  @update:page="handleUserPageChange"
-                />
-              </n-spin>
-            </div>
-          </div>
-        </n-tab-pane>
-
-        <n-tab-pane name="photo-moderation">
-          <template #tab>
-            <span class="tab-label"><Icon name="image" size="sm" decorative /> 照片審核</span>
-          </template>
-          <div class="tab-content">
-            <!-- 照片審核統計 -->
-            <div class="photo-stats-section">
-              <h2>照片審核統計</h2>
-              <div class="stats-grid">
-                <div class="stat-card warning">
-                  <div class="stat-icon">
-                    <Icon name="hourglass" size="lg" decorative />
-                  </div>
-                  <div class="stat-info">
-                    <div class="stat-value">{{ photoStats.pending_photos }}</div>
-                    <div class="stat-label">待審核照片</div>
-                  </div>
-                </div>
-                <div class="stat-card">
-                  <div class="stat-icon">
-                    <Icon name="checkmark-done" size="lg" decorative />
-                  </div>
-                  <div class="stat-info">
-                    <div class="stat-value">{{ photoStats.approved_photos }}</div>
-                    <div class="stat-label">已通過</div>
-                  </div>
-                </div>
-                <div class="stat-card danger">
-                  <div class="stat-icon">
-                    <Icon name="close-circle" size="lg" decorative />
-                  </div>
-                  <div class="stat-info">
-                    <div class="stat-value">{{ photoStats.rejected_photos }}</div>
-                    <div class="stat-label">已拒絕</div>
-                  </div>
-                </div>
-                <div class="stat-card">
-                  <div class="stat-icon">
-                    <Icon name="stats" size="lg" decorative />
-                  </div>
-                  <div class="stat-info">
-                    <div class="stat-value">{{ photoStats.today_reviewed }}</div>
-                    <div class="stat-label">今日已審核</div>
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            <!-- 待審核照片列表 -->
-            <div class="pending-photos-section">
-              <div class="section-header">
-                <h2>待審核照片</h2>
-                <n-button @click="refreshPhotos">刷新</n-button>
-              </div>
-
-              <n-spin :show="loadingPhotos">
-                <ErrorState
-                  v-if="pendingPhotos.length === 0"
-                  variant="info"
-                  title="暫無待審核照片"
-                  message="目前沒有需要審核的用戶照片"
-                  :show-retry="false"
-                  :icon-size="48"
-                />
-
-                <div v-else class="photos-grid">
-                  <div v-for="photo in pendingPhotos" :key="photo.id" class="photo-card">
-                    <div class="photo-image" @click="showPhotoDetail(photo)">
-                      <img :src="getMediaUrl(photo.url)" :alt="photo.display_name" />
-                    </div>
-                    <div class="photo-info">
-                      <p class="photo-name">
-                        <strong>{{ photo.display_name }}</strong>
-                      </p>
-                      <p class="photo-email">{{ photo.user_email }}</p>
-                      <p class="photo-time">{{ formatDate(photo.created_at) }}</p>
-                    </div>
-                    <div class="photo-actions">
-                      <n-button
-                        size="small"
-                        type="success"
-                        @click="reviewPhoto(photo.id, 'APPROVED')"
-                      >
-                        通過
-                      </n-button>
-                      <n-button size="small" type="error" @click="showRejectModal(photo)">
-                        拒絕
-                      </n-button>
-                    </div>
-                  </div>
-                </div>
-              </n-spin>
-
-              <!-- 分頁 -->
-              <n-pagination
-                v-if="photoTotal > photoPageSize"
-                v-model:page="photoPage"
-                :page-count="Math.ceil(photoTotal / photoPageSize)"
-                style="margin-top: 20px; justify-content: center"
-                @update:page="handlePhotoPageChange"
+            <div v-if="appeal.appeal_type === 'PHOTO'" class="appeal-photo">
+              <img
+                v-if="appealPhotoUrls[appeal.id] && appealPhotoUrls[appeal.id] !== 'error'"
+                :src="appealPhotoUrls[appeal.id]"
+                alt="申訴照片（隔離區）"
               />
+              <p v-else class="appeal-photo-missing">
+                <Icon name="camera" size="sm" decorative /> 隔離照片已清除或不存在
+              </p>
+            </div>
+
+            <dl class="record-fields">
+              <dt>用戶 ID</dt>
+              <dd>{{ appeal.user_id }}</dd>
+              <dt>被拒絕的內容</dt>
+              <dd>{{ appeal.rejected_content }}</dd>
+              <dt>觸發的違規</dt>
+              <dd>{{ appeal.violations }}</dd>
+              <dt>申訴理由</dt>
+              <dd>{{ appeal.reason }}</dd>
+              <dt>時間</dt>
+              <dd>{{ formatDate(appeal.created_at) }}</dd>
+              <template v-if="appeal.status !== 'PENDING' && appeal.admin_response">
+                <dt>管理員回覆</dt>
+                <dd>{{ appeal.admin_response }}（{{ formatDate(appeal.reviewed_at) }}）</dd>
+              </template>
+            </dl>
+
+            <template v-if="appeal.status === 'PENDING'">
+              <n-input
+                v-model:value="appealResponses[appeal.id]"
+                type="textarea"
+                placeholder="輸入管理員回覆（至少 10 字）..."
+                :rows="2"
+              />
+              <div class="record-actions">
+                <n-button type="error" ghost @click="() => reviewAppeal(appeal.id, 'REJECTED')">
+                  拒絕申訴
+                </n-button>
+                <n-button type="primary" @click="() => reviewAppeal(appeal.id, 'APPROVED')">
+                  批准申訴
+                </n-button>
+              </div>
+            </template>
+          </div>
+        </n-spin>
+      </n-tab-pane>
+
+      <!-- 用戶管理 -->
+      <n-tab-pane name="users" tab="用戶管理">
+        <StatGrid :items="userStats" />
+
+        <div class="section-header">
+          <h2>用戶列表</h2>
+          <n-button @click="refreshUsers">重新整理</n-button>
+        </div>
+
+        <div class="filter-bar">
+          <n-input
+            v-model:value="userFilters.search"
+            class="filter-search"
+            placeholder="搜尋 Email..."
+            clearable
+            @keyup.enter="() => loadUsers(true)"
+          >
+            <template #prefix><Icon name="search" size="sm" decorative /></template>
+          </n-input>
+          <n-select
+            v-model:value="userFilters.is_active"
+            class="filter-select"
+            placeholder="選擇狀態"
+            :options="userStatusOptions"
+            clearable
+            @update:value="() => loadUsers(true)"
+          />
+          <n-button type="primary" @click="() => loadUsers(true)">搜尋</n-button>
+        </div>
+
+        <n-spin :show="loadingUsers">
+          <n-data-table
+            class="table-card"
+            :columns="userColumns"
+            :data="users"
+            :pagination="userPagination"
+            :bordered="false"
+            :scroll-x="1084"
+            @update:page="handleUserPageChange"
+          />
+        </n-spin>
+      </n-tab-pane>
+
+      <!-- 照片審核 -->
+      <n-tab-pane name="photo-moderation" tab="照片審核">
+        <StatGrid :items="photoReviewStats" />
+
+        <div class="section-header">
+          <h2>待審核照片</h2>
+          <n-button @click="refreshPhotos">重新整理</n-button>
+        </div>
+
+        <n-spin :show="loadingPhotos">
+          <EmptyState
+            v-if="pendingPhotos.length === 0"
+            icon="image"
+            title="沒有待審核的照片"
+            message="用戶上傳新照片後會出現在這裡"
+          />
+
+          <div v-else class="photos-grid">
+            <div v-for="photo in pendingPhotos" :key="photo.id" class="photo-card">
+              <button
+                type="button"
+                class="photo-image"
+                :aria-label="`查看 ${photo.display_name} 的照片詳情`"
+                @click="showPhotoDetail(photo)"
+              >
+                <img :src="getMediaUrl(photo.url)" alt="" />
+              </button>
+              <div class="photo-info">
+                <p class="photo-name">{{ photo.display_name }}</p>
+                <p>{{ photo.user_email }}</p>
+                <p>{{ formatDate(photo.created_at) }}</p>
+              </div>
+              <div class="photo-actions">
+                <n-button type="error" ghost @click="showRejectModal(photo)">拒絕</n-button>
+                <n-button type="primary" @click="reviewPhoto(photo.id, 'APPROVED')">通過</n-button>
+              </div>
             </div>
           </div>
-        </n-tab-pane>
-      </n-tabs>
-    </div>
+        </n-spin>
+
+        <!-- 分頁 -->
+        <n-pagination
+          v-if="photoTotal > photoPageSize"
+          v-model:page="photoPage"
+          class="photo-pagination"
+          :page-count="Math.ceil(photoTotal / photoPageSize)"
+          @update:page="handlePhotoPageChange"
+        />
+      </n-tab-pane>
+    </n-tabs>
 
     <!-- 封禁用戶 Modal -->
-    <n-modal v-model:show="showBanUserModal" preset="dialog" title="封禁用戶">
-      <div v-if="banningUser" style="margin-bottom: 16px">
-        <p><strong>用戶:</strong> {{ banningUser.email }}</p>
-        <p><strong>信任分數:</strong> {{ banningUser.trust_score }}</p>
-      </div>
+    <n-modal v-model:show="showBanUserModal" preset="dialog" :show-icon="false" title="封禁用戶">
+      <dl v-if="banningUser" class="record-fields">
+        <dt>用戶</dt>
+        <dd>{{ banningUser.email }}</dd>
+        <dt>信任分數</dt>
+        <dd>{{ banningUser.trust_score }}</dd>
+      </dl>
       <n-form>
         <n-form-item label="封禁原因">
           <n-input
@@ -538,11 +297,11 @@
           <n-input-number
             v-model:value="banDurationDays"
             :min="0"
+            class="full-width"
             placeholder="留空或 0 表示永久封禁"
-            style="width: 100%"
           />
           <template #feedback>
-            <span style="color: #999; font-size: 12px">留空或設為 0 表示永久封禁</span>
+            <span class="modal-hint">留空或設為 0 表示永久封禁</span>
           </template>
         </n-form-item>
       </n-form>
@@ -559,10 +318,12 @@
       title="信任分數歷史"
       style="width: 720px; max-width: 90vw"
     >
-      <div v-if="trustLogsUser" style="margin-bottom: 16px">
-        <p><strong>用戶:</strong> {{ trustLogsUser.email }}</p>
-        <p><strong>目前信任分數:</strong> {{ trustLogsUser.trust_score }}</p>
-      </div>
+      <dl v-if="trustLogsUser" class="record-fields">
+        <dt>用戶</dt>
+        <dd>{{ trustLogsUser.email }}</dd>
+        <dt>目前信任分數</dt>
+        <dd>{{ trustLogsUser.trust_score }}</dd>
+      </dl>
       <n-spin :show="loadingTrustLogs">
         <n-data-table
           :columns="trustLogColumns"
@@ -572,14 +333,19 @@
           :max-height="400"
         >
           <template #empty>
-            <span style="color: #999">尚無信任分數變更紀錄</span>
+            <span class="modal-hint">尚無信任分數變更紀錄</span>
           </template>
         </n-data-table>
       </n-spin>
     </n-modal>
 
     <!-- 拒絕照片理由 Modal -->
-    <n-modal v-model:show="showRejectReasonModal" preset="dialog" title="拒絕照片">
+    <n-modal
+      v-model:show="showRejectReasonModal"
+      preset="dialog"
+      :show-icon="false"
+      title="拒絕照片"
+    >
       <n-form>
         <n-form-item label="拒絕理由">
           <n-select
@@ -608,28 +374,37 @@
       v-model:show="showPhotoDetailModal"
       preset="card"
       title="照片詳情"
-      style="width: 600px"
+      style="width: 600px; max-width: 90vw"
     >
-      <div v-if="selectedPhoto" class="photo-detail">
-        <img :src="getMediaUrl(selectedPhoto.url)" style="max-width: 100%; border-radius: 8px" />
-        <div class="detail-info">
-          <p><strong>用戶:</strong> {{ selectedPhoto.display_name }}</p>
-          <p><strong>Email:</strong> {{ selectedPhoto.user_email }}</p>
-          <p><strong>尺寸:</strong> {{ selectedPhoto.width }} x {{ selectedPhoto.height }}</p>
-          <p><strong>大小:</strong> {{ formatFileSize(selectedPhoto.file_size) }}</p>
-          <p><strong>上傳時間:</strong> {{ formatDate(selectedPhoto.created_at) }}</p>
-        </div>
-        <div class="detail-actions" style="margin-top: 16px; display: flex; gap: 8px">
-          <n-button type="success" @click="approveAndCloseDetail(selectedPhoto.id)">
-            通過
-          </n-button>
-          <n-button type="error" @click="rejectAndCloseDetail(selectedPhoto)"> 拒絕 </n-button>
+      <div v-if="selectedPhoto">
+        <img
+          class="detail-photo"
+          :src="getMediaUrl(selectedPhoto.url)"
+          :alt="`${selectedPhoto.display_name} 的照片`"
+        />
+        <dl class="record-fields">
+          <dt>用戶</dt>
+          <dd>{{ selectedPhoto.display_name }}</dd>
+          <dt>Email</dt>
+          <dd>{{ selectedPhoto.user_email }}</dd>
+          <dt>尺寸</dt>
+          <dd>
+            {{ selectedPhoto.width ? `${selectedPhoto.width} × ${selectedPhoto.height}` : '-' }}
+          </dd>
+          <dt>大小</dt>
+          <dd>{{ formatFileSize(selectedPhoto.file_size) }}</dd>
+          <dt>上傳時間</dt>
+          <dd>{{ formatDate(selectedPhoto.created_at) }}</dd>
+        </dl>
+        <div class="record-actions">
+          <n-button type="error" ghost @click="rejectAndCloseDetail(selectedPhoto)">拒絕</n-button>
+          <n-button type="primary" @click="approveAndCloseDetail(selectedPhoto.id)">通過</n-button>
         </div>
       </div>
     </n-modal>
 
     <!-- 新增敏感詞 Modal -->
-    <n-modal v-model:show="showAddWordModal" preset="dialog" title="新增敏感詞">
+    <n-modal v-model:show="showAddWordModal" preset="dialog" :show-icon="false" title="新增敏感詞">
       <n-form ref="wordFormRef" :model="newWord" :rules="wordFormRules">
         <n-form-item label="敏感詞" path="word">
           <n-input v-model:value="newWord.word" placeholder="輸入敏感詞" />
@@ -668,7 +443,7 @@
     </n-modal>
 
     <!-- 編輯敏感詞 Modal -->
-    <n-modal v-model:show="showEditWordModal" preset="dialog" title="編輯敏感詞">
+    <n-modal v-model:show="showEditWordModal" preset="dialog" :show-icon="false" title="編輯敏感詞">
       <n-form ref="editFormRef" :model="editingWord" :rules="wordFormRules">
         <n-form-item label="敏感詞">
           <n-input :value="editingWord.word" disabled />
@@ -714,7 +489,7 @@
 
 <script setup>
 import { apiErrorMessage } from '@/utils/apiError'
-import { ref, onMounted, h } from 'vue'
+import { computed, ref, onMounted, h } from 'vue'
 import { useRouter } from 'vue-router'
 import {
   NButton,
@@ -741,7 +516,9 @@ import { useUserStore } from '@/stores/user'
 import { logger } from '@/utils/logger'
 import { formatTrustReason } from '@/utils/trustLog'
 import Icon from '@/components/ui/Icon.vue'
-import ErrorState from '@/components/ui/ErrorState.vue'
+import EmptyState from '@/components/ui/EmptyState.vue'
+import PageHeader from '@/components/ui/PageHeader.vue'
+import StatGrid from '@/components/admin/StatGrid.vue'
 
 const router = useRouter()
 const message = useMessage()
@@ -803,6 +580,52 @@ const selectedPhoto = ref(null)
 const rejectingPhoto = ref(null)
 const rejectReason = ref(null)
 const customRejectReason = ref('')
+
+// 各分頁上方的統計數字
+const userStats = computed(() => [
+  { label: '總用戶數', value: stats.value.total_users, icon: 'people' },
+  { label: '活躍用戶', value: stats.value.active_users, icon: 'checkmark-done' },
+  { label: '被封禁用戶', value: stats.value.banned_users, icon: 'ban', tone: 'danger' }
+])
+
+const systemStats = computed(() => [
+  ...userStats.value,
+  { label: '活躍配對', value: stats.value.active_matches, icon: 'heart-half' },
+  { label: '訊息總數', value: stats.value.total_messages, icon: 'chatbubbles' },
+  { label: '待處理舉報', value: stats.value.pending_reports, icon: 'flag', tone: 'warning' }
+])
+
+const wordStats = computed(() => [
+  {
+    label: '敏感詞總數',
+    value: moderationStats.value.total_sensitive_words,
+    icon: 'document-text'
+  },
+  {
+    label: '啟用敏感詞',
+    value: moderationStats.value.active_sensitive_words,
+    icon: 'checkmark-done'
+  },
+  {
+    label: '待審核申訴',
+    value: moderationStats.value.pending_appeals,
+    icon: 'hourglass',
+    tone: 'warning'
+  },
+  { label: '今日違規', value: moderationStats.value.total_violations_today, icon: 'stats' }
+])
+
+const photoReviewStats = computed(() => [
+  {
+    label: '待審核照片',
+    value: photoStats.value.pending_photos,
+    icon: 'hourglass',
+    tone: 'warning'
+  },
+  { label: '已通過', value: photoStats.value.approved_photos, icon: 'checkmark-done' },
+  { label: '已拒絕', value: photoStats.value.rejected_photos, icon: 'close-circle' },
+  { label: '今日已審核', value: photoStats.value.today_reviewed, icon: 'stats' }
+])
 
 // Reject reason options
 const rejectReasonOptions = [
@@ -915,13 +738,13 @@ const userColumns = [
   {
     title: 'Email',
     key: 'email',
-    width: 250,
+    width: 176,
     ellipsis: { tooltip: true }
   },
   {
     title: '狀態',
     key: 'is_active',
-    width: 100,
+    width: 84,
     render: (row) => {
       return h(
         NTag,
@@ -935,7 +758,7 @@ const userColumns = [
   {
     title: '信任分數',
     key: 'trust_score',
-    width: 100,
+    width: 92,
     render: (row) => {
       const score = row.trust_score || 0
       let type = 'success'
@@ -947,7 +770,7 @@ const userColumns = [
   {
     title: '警告次數',
     key: 'warning_count',
-    width: 100
+    width: 92
   },
   {
     title: 'Email 驗證',
@@ -967,7 +790,7 @@ const userColumns = [
   {
     title: '管理員',
     key: 'is_admin',
-    width: 80,
+    width: 84,
     render: (row) => {
       if (row.is_admin) {
         return h(NTag, { type: 'info', size: 'small' }, { default: () => '管理員' })
@@ -978,20 +801,20 @@ const userColumns = [
   {
     title: '封禁原因',
     key: 'ban_reason',
-    width: 150,
+    width: 120,
     ellipsis: { tooltip: true },
     render: (row) => row.ban_reason || '-'
   },
   {
     title: '註冊時間',
     key: 'created_at',
-    width: 180,
+    width: 172,
     render: (row) => formatDate(row.created_at)
   },
   {
     title: '操作',
     key: 'actions',
-    width: 200,
+    width: 164,
     render: (row) => {
       const buttons = [
         h(
@@ -1676,17 +1499,6 @@ const formatStatus = (status) => {
   return statuses[status] || status
 }
 
-const getReportTypeColor = (type) => {
-  const colors = {
-    INAPPROPRIATE: 'warning',
-    HARASSMENT: 'error',
-    FAKE: 'info',
-    SCAM: 'error',
-    OTHER: 'default'
-  }
-  return colors[type] || 'default'
-}
-
 const getStatusColor = (status) => {
   const colors = {
     PENDING: 'warning',
@@ -1718,15 +1530,6 @@ const formatAppealStatus = (status) => {
     REJECTED: '已拒絕'
   }
   return statuses[status] || status
-}
-
-const getAppealTypeColor = (type) => {
-  const colors = {
-    MESSAGE: 'info',
-    PROFILE: 'warning',
-    PHOTO: 'success'
-  }
-  return colors[type] || 'default'
 }
 
 const getAppealStatusColor = (status) => {
@@ -1777,436 +1580,241 @@ onMounted(() => {
 </script>
 
 <style scoped>
-.admin-dashboard {
-  min-height: 100vh;
-  background-color: var(--color-background-light);
-}
-
-.admin-header {
-  background: white;
-  padding: 20px 40px;
-  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.08);
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-}
-
-.admin-header h1 {
-  margin: 0;
-  font-size: 24px;
-  font-weight: 600;
-}
-
-.header-actions {
-  display: flex;
-  align-items: center;
-  gap: 16px;
-}
-
-.admin-email {
-  color: var(--color-text-muted);
-  font-size: 14px;
-}
-
-.admin-content {
-  padding: 40px;
-  max-width: 1400px;
-  margin: 0 auto;
-}
-
-.stats-section {
-  margin-bottom: 40px;
-}
-
-.stats-section h2 {
-  margin-bottom: 24px;
-  font-size: 20px;
-  font-weight: 600;
-}
-
-.stats-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
-  gap: 20px;
-}
-
-.stat-card {
-  background: white;
-  border-radius: 16px;
-  padding: 24px;
-  display: flex;
-  align-items: center;
-  gap: 16px;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.06);
-  border: 1px solid rgba(0, 0, 0, 0.05);
-  transition:
-    transform 0.2s,
-    box-shadow 0.2s;
-}
-
-.stat-card:hover {
-  transform: translateY(-2px);
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.1);
-}
-
-.stat-icon {
-  width: 56px;
-  height: 56px;
-  border-radius: 14px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background: linear-gradient(135deg, #e8f4fd 0%, #d4e9f7 100%);
-  color: #3498db;
-}
-
-/* 預設卡片圖示顏色 */
-.stat-card .stat-icon {
-  background: linear-gradient(135deg, #e8f4fd 0%, #d4e9f7 100%);
-  color: #3498db;
-}
-
-/* 警告狀態 */
-.stat-card.warning .stat-icon {
-  background: linear-gradient(135deg, #fef9e7 0%, #fdeaa8 100%);
-  color: #f39c12;
-}
-
-/* 危險狀態 */
-.stat-card.danger .stat-icon {
-  background: linear-gradient(135deg, #fdedec 0%, #f9d5d3 100%);
-  color: var(--color-error-500);
-}
-
-.stat-info {
-  flex: 1;
-}
-
-.stat-value {
-  font-size: 32px;
-  font-weight: 700;
-  color: var(--color-text-dark);
-}
-
-.stat-label {
-  font-size: 14px;
-  color: var(--color-text-light);
-  margin-top: 4px;
-}
-
-.reports-section h2 {
-  margin-bottom: 24px;
-  font-size: 20px;
-  font-weight: 600;
-}
-
+/* === 區塊標題與篩選列 === */
 .section-header {
   display: flex;
+  align-items: center;
   justify-content: space-between;
-  align-items: center;
-  margin-bottom: 24px;
+  gap: var(--space-4);
+  margin: var(--space-8) 0 var(--space-4);
 }
 
-.empty-state {
-  text-align: center;
-  padding: 60px 20px;
-  color: var(--color-text-light);
+.section-header.first {
+  margin-top: var(--space-2);
 }
 
-.reports-list {
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-}
-
-.report-item {
-  background: white;
-  border-radius: 12px;
-  padding: 20px;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.08);
-}
-
-.report-header {
-  display: flex;
-  gap: 8px;
-  margin-bottom: 12px;
-}
-
-.report-body {
-  margin-bottom: 16px;
-}
-
-.report-body p {
-  margin: 8px 0;
-  color: var(--color-text-primary);
-}
-
-.report-time {
-  font-size: 12px;
-  color: var(--color-text-light);
-  margin-top: 8px;
-}
-
-.report-actions {
-  display: flex;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-
-/* Tab styles */
-.admin-tabs {
-  background: white;
-  padding: 0 40px;
-}
-
-.tab-label {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.tab-badge {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-width: 20px;
-  height: 20px;
-  padding: 0 6px;
-  background: var(--color-primary-500, #e11d48);
-  color: white;
-  border-radius: 10px;
-  font-size: 12px;
-  font-weight: 700;
-  line-height: 1;
-}
-
-.tab-content {
-  padding: 40px;
-  max-width: 1400px;
-  margin: 0 auto;
-}
-
-/* Moderation section styles */
-.moderation-stats {
-  margin-bottom: 40px;
-}
-
-.moderation-stats h2 {
-  margin-bottom: 24px;
-  font-size: 20px;
-  font-weight: 600;
-}
-
-.sensitive-words-section,
-.appeals-section {
-  margin-top: 40px;
-}
-
-.sensitive-words-section h2,
-.appeals-section h2 {
-  margin: 0;
-  font-size: 20px;
-  font-weight: 600;
+.section-header h2 {
+  font-size: var(--font-size-xl);
+  font-weight: var(--font-weight-bold);
 }
 
 .filter-bar {
   display: flex;
-  gap: 16px;
-  margin-bottom: 20px;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  margin-bottom: var(--space-4);
 }
 
-.appeals-list {
+.filter-select {
+  width: 180px;
+}
+
+.filter-search {
+  width: 300px;
+}
+
+.table-card {
+  border: 1px solid var(--color-border-light);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface);
+  box-shadow: var(--shadow-card);
+  overflow: hidden;
+}
+
+.table-card :deep(.n-data-table__pagination) {
+  margin: 0;
+  padding: var(--space-3) var(--space-4);
+}
+
+/* === 分頁標籤的待處理數量 === */
+.tab-label {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.tab-badge {
+  min-width: 20px;
+  padding: 0 6px;
+  border-radius: var(--radius-full);
+  background: var(--color-primary-600);
+  color: #fff;
+  font-size: var(--font-size-xs);
+  font-weight: var(--font-weight-bold);
+  line-height: 20px;
+  text-align: center;
+}
+
+/* === 舉報與申訴 === */
+.record-header {
   display: flex;
-  flex-direction: column;
-  gap: 16px;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  margin-bottom: var(--space-3);
 }
 
-.appeal-item {
-  background: white;
-  border-radius: 12px;
-  padding: 20px;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.08);
+.record-header h3 {
+  font-size: var(--font-size-lg);
+  font-weight: var(--font-weight-bold);
 }
 
-.appeal-header {
+.record-fields {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: var(--space-2) var(--space-4);
+  margin-bottom: var(--space-4);
+}
+
+.record-fields dt {
+  color: var(--color-text-muted);
+}
+
+.record-fields dd {
+  overflow-wrap: anywhere;
+}
+
+.record-actions {
   display: flex;
-  gap: 8px;
-  margin-bottom: 12px;
-}
-
-.appeal-body {
-  margin-bottom: 16px;
-}
-
-.appeal-body p {
-  margin: 8px 0;
-  color: var(--color-text-primary);
-}
-
-.appeal-time {
-  font-size: 12px;
-  color: var(--color-text-light);
-  margin-top: 8px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--space-3);
+  margin-top: var(--space-4);
 }
 
 .appeal-photo {
-  margin: 8px 0;
+  margin-bottom: var(--space-4);
 }
 
 .appeal-photo img {
+  display: block;
   max-width: 200px;
   max-height: 200px;
-  border-radius: 8px;
-  border: 1px solid var(--color-border, #eee);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
   object-fit: cover;
 }
 
 .appeal-photo-missing {
-  padding: 12px;
-  background: rgba(0, 0, 0, 0.04);
-  border-radius: 8px;
-  color: var(--color-text-light);
-  font-size: 13px;
-}
-
-.appeal-actions {
-  margin-top: 12px;
-}
-
-.action-buttons {
   display: flex;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-
-.admin-response {
-  background: var(--color-background-light);
-  padding: 12px;
-  border-radius: 8px;
-  margin-top: 12px;
-}
-
-.admin-response p {
-  margin: 4px 0;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface-muted);
   color: var(--color-text-muted);
+  font-size: var(--font-size-sm);
 }
 
-.response-time {
-  font-size: 12px;
-  color: var(--color-text-light);
-}
-
-/* User management styles */
-.users-stats-section,
-.users-management-section {
-  margin-bottom: 40px;
-}
-
-.users-stats-section h2,
-.users-management-section h2 {
-  margin: 0;
-  font-size: 20px;
-  font-weight: 600;
-}
-
-/* Photo moderation styles */
-.photo-stats-section,
-.pending-photos-section {
-  margin-bottom: 40px;
-}
-
-.photo-stats-section h2,
-.pending-photos-section h2 {
-  margin: 0;
-  font-size: 20px;
-  font-weight: 600;
-}
-
+/* === 照片審核 === */
 .photos-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
-  gap: 20px;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: var(--space-4);
 }
 
 .photo-card {
-  background: white;
-  border-radius: 12px;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border-light);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-card);
   overflow: hidden;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.08);
-  transition:
-    transform 0.2s,
-    box-shadow 0.2s;
-}
-
-.photo-card:hover {
-  transform: translateY(-4px);
-  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.12);
 }
 
 .photo-image {
+  display: block;
   width: 100%;
-  height: 200px;
-  overflow: hidden;
+  aspect-ratio: 1;
+  padding: 0;
+  border: none;
+  background: var(--color-surface-muted);
   cursor: pointer;
-  background-color: var(--color-background-light);
+}
+
+.photo-image:focus-visible {
+  outline-offset: -3px;
 }
 
 .photo-image img {
+  display: block;
   width: 100%;
   height: 100%;
   object-fit: cover;
-  transition: transform 0.2s;
-}
-
-.photo-image:hover img {
-  transform: scale(1.05);
 }
 
 .photo-info {
-  padding: 12px 16px;
-  border-bottom: 1px solid var(--color-border-light);
-}
-
-.photo-info p {
-  margin: 4px 0;
+  padding: var(--space-3) var(--space-4) 0;
+  font-size: var(--font-size-sm);
+  color: var(--color-text-muted);
+  overflow-wrap: anywhere;
 }
 
 .photo-name {
-  font-size: 14px;
-  color: var(--color-text-dark);
-}
-
-.photo-email {
-  font-size: 12px;
-  color: var(--color-text-light);
-}
-
-.photo-time {
-  font-size: 11px;
-  color: var(--color-text-light);
+  font-size: var(--font-size-base);
+  font-weight: var(--font-weight-bold);
+  color: var(--color-text-primary);
 }
 
 .photo-actions {
-  padding: 12px 16px;
   display: flex;
-  gap: 8px;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-4) var(--space-4);
+}
+
+.photo-actions > * {
+  flex: 1;
+}
+
+.photo-pagination {
   justify-content: center;
+  margin-top: var(--space-5);
 }
 
-.photo-detail {
-  text-align: center;
+/* === 彈窗 === */
+.detail-photo {
+  display: block;
+  max-width: 100%;
+  max-height: 60vh;
+  margin: 0 auto var(--space-4);
+  border-radius: var(--radius-sm);
 }
 
-.detail-info {
-  text-align: left;
-  margin-top: 16px;
-  padding: 16px;
-  background: var(--color-background-light);
-  border-radius: 8px;
-}
-
-.detail-info p {
-  margin: 8px 0;
+.modal-hint {
   color: var(--color-text-muted);
+  font-size: var(--font-size-sm);
+}
+
+.full-width {
+  width: 100%;
+}
+
+@media (max-width: 480px) {
+  .photos-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--space-3);
+  }
+
+  .photo-info {
+    padding: var(--space-3) var(--space-3) 0;
+  }
+
+  .photo-actions {
+    gap: var(--space-2);
+    padding: var(--space-3);
+  }
+
+  .filter-select,
+  .filter-search {
+    width: 100%;
+  }
+
+  .record-fields {
+    grid-template-columns: 1fr;
+    gap: 0;
+  }
+
+  .record-fields dd {
+    margin-bottom: var(--space-2);
+  }
 }
 </style>

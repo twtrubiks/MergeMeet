@@ -2,16 +2,18 @@
  * MergeMeet Design Tokens
  * 交友平台設計系統 - CSS 變數定義
  *
- * 配色哲學：
- * - Primary: 玫瑰紅 - 浪漫、熱情
- * - Accent: 暖橘色 - 活力、配對成功
- * - Like: 珊瑚紅 - 保留現有喜歡按鈕色
+ * 一種語意只用一種顏色：
+ * - Primary 玫瑰紅：品牌、主要按鈕、連結、目前所在位置
+ * - Like 暖橘：只給「喜歡」與「配對成功」
+ * - Danger 磚紅：只給破壞性操作與錯誤
+ * - Success / Warning：狀態提示
+ *
+ * 文字用色都以白底與玫瑰白底（#fff1f2）達到 WCAG AA 4.5:1 為準。
+ * Naive UI 的對應設定在 src/assets/theme.js，改色時兩邊要一起改。
  */
 
 :root {
-  /* === 交友平台主題配色 === */
-
-  /* Primary - 玫瑰紅 (浪漫、熱情) */
+  /* === Primary - 玫瑰紅 === */
   --color-primary-50: #fff1f2;
   --color-primary-100: #ffe4e6;
   --color-primary-200: #fecdd3;
@@ -22,75 +24,48 @@
   --color-primary-700: #be123c;
   --color-primary-800: #9f1239;
   --color-primary-900: #881337;
-  --color-primary-gradient: linear-gradient(135deg, #fb7185 0%, #ec4899 100%);
-  --color-primary-gradient-alt: linear-gradient(135deg, #f43f5e 0%, #fda4af 100%);
+  --color-primary-gradient: linear-gradient(135deg, #e11d48 0%, #db2777 100%);
   --color-primary-alpha-10: rgba(225, 29, 72, 0.1);
   --color-primary-alpha-20: rgba(225, 29, 72, 0.2);
   --color-primary-alpha-30: rgba(225, 29, 72, 0.3);
 
-  /* Secondary - 粉紫色漸層 (保留原有風格作為替代選項) */
-  --color-secondary-gradient: linear-gradient(135deg, #f093fb 0%, #f5576c 100%);
-  --color-secondary-500: #f5576c;
-  --color-secondary-600: #f093fb;
+  /* === Like - 暖橘（喜歡、配對成功）=== */
+  --color-like: #ea580c;
+  --color-like-strong: #c2410c; /* 小文字用 */
+  --color-like-soft: #fff3ea;
+  --color-like-border: #fed7aa;
+  --color-like-gradient: linear-gradient(135deg, #ea580c 0%, #f43f5e 100%);
+  --color-like-alpha-30: rgba(234, 88, 12, 0.3);
 
-  /* Accent - 暖橘色 (活力、配對成功) */
-  --color-accent-300: #fdba74;
-  --color-accent-400: #fb923c;
-  --color-accent-500: #f97316;
-  --color-accent-600: #ea580c;
-  --color-accent-gradient: linear-gradient(135deg, #f97316 0%, #fb923c 100%);
+  /* === Danger - 磚紅（破壞性操作、錯誤）=== */
+  --color-danger: #b42318;
+  --color-danger-strong: #912018;
+  --color-danger-soft: #fef3f2;
+  --color-danger-border: #fecdca;
 
-  /* Like - 保留現有珊瑚紅 (用於 Like 按鈕) */
-  --color-like: #ff6b6b;
-  --color-like-hover: #ff5252;
-  --color-like-light: #ff8e8e;
-  --color-like-gradient: linear-gradient(135deg, #ff6b6b, #ff8e8e);
-  --color-like-alpha-10: rgba(255, 107, 107, 0.1);
-  --color-like-alpha-20: rgba(255, 107, 107, 0.2);
-  --color-like-alpha-40: rgba(255, 107, 107, 0.4);
+  /* === Success === */
+  --color-success: #15803d;
+  --color-success-dot: #22c55e; /* 在線指示點，不用於文字 */
+  --color-success-soft: #f0fdf4;
+  --color-success-border: #bbf7d0;
 
-  /* 高對比度變體 - 用於小文字，符合 WCAG AA 標準 (4.5:1 對比度) */
-  --color-like-accessible: #c73a3a; /* 替代 #FF6B6B 用於小文字 */
-  --color-primary-accessible: #be123c; /* 替代 #FB7185 用於小文字 */
+  /* === Warning === */
+  --color-warning: #92400e;
+  --color-warning-dot: #f59e0b;
+  --color-warning-soft: #fffbeb;
+  --color-warning-border: #fde68a;
 
-  /* Success - 配對成功、驗證通過 */
-  --color-success-400: #4ade80;
-  --color-success-500: #22c55e;
-  --color-success-600: #16a34a;
-  --color-success-gradient: linear-gradient(135deg, #4caf50 0%, #66bb6a 100%);
-  --color-success-alpha-10: rgba(76, 175, 80, 0.1);
+  /* === 中性色（帶暖色調）=== */
+  --color-text-primary: #2d2226;
+  --color-text-secondary: #52464a;
+  --color-text-muted: #6b5e62;
 
-  /* Warning - 警告、剩餘次數 */
-  --color-warning-400: #facc15;
-  --color-warning-500: #eab308;
-  --color-warning-600: #ca8a04;
-  --color-warning-gradient: linear-gradient(135deg, #ff9800 0%, #ffc107 100%);
+  --color-background: #fff1f2; /* 所有頁面共用的玫瑰白底 */
+  --color-surface: #ffffff; /* 卡片 */
+  --color-surface-muted: #faf5f5; /* 卡片內的次要區塊 */
 
-  /* Error/Danger - 錯誤、刪除 */
-  --color-error-400: #f87171;
-  --color-error-500: #ef4444;
-  --color-error-600: #dc2626;
-  --color-error-gradient: linear-gradient(135deg, #f44336 0%, #e91e63 100%);
-  --color-error-alpha-10: rgba(244, 67, 54, 0.1);
-
-  /* 中性色 - 帶暖色調 */
-  --color-text-primary: #333333; /* 主要文字 */
-  --color-text-secondary: #555555; /* 次要文字 */
-  --color-text-muted: #666666; /* 柔和提示 */
-  --color-text-light: #999999; /* 淺色文字 */
-  --color-text-dark: #1f2937; /* 強調文字 */
-
-  /* 背景色 */
-  --color-background: #fff1f2; /* 玫瑰白背景 */
-  --color-background-alt: #ffe4e6; /* 次要背景 */
-  --color-background-light: #f5f5f5; /* 淺灰背景 */
-  --color-surface: #ffffff; /* 卡片表面 */
-  --color-surface-hover: #fffaf0; /* 懸停表面 */
-
-  /* 邊框色 */
-  --color-border: #e0e0e0; /* 預設邊框 */
-  --color-border-light: #f0f0f0; /* 淺色邊框 */
-  --color-border-primary: #fecdd3; /* 主色邊框 */
+  --color-border: #e6d8da;
+  --color-border-light: #f4eaeb;
 
   /* === 間距 (4px 增量) === */
   --space-0: 0;
@@ -162,31 +137,21 @@
   --radius-full: 9999px;
 
   /* === 陰影 (帶玫瑰色調) === */
-  --shadow-sm: 0 1px 2px rgba(136, 19, 55, 0.05);
-  --shadow-md: 0 4px 12px rgba(136, 19, 55, 0.1);
-  --shadow-lg: 0 8px 24px rgba(136, 19, 55, 0.15);
-  --shadow-xl: 0 12px 40px rgba(136, 19, 55, 0.2);
-  --shadow-2xl: 0 20px 60px rgba(0, 0, 0, 0.3);
+  --shadow-sm: 0 1px 2px rgba(136, 19, 55, 0.06);
+  --shadow-card: 0 1px 2px rgba(136, 19, 55, 0.04), 0 6px 20px rgba(136, 19, 55, 0.06);
+  --shadow-card-hover: 0 2px 4px rgba(136, 19, 55, 0.05), 0 12px 28px rgba(136, 19, 55, 0.1);
+  --shadow-modal: 0 24px 60px rgba(136, 19, 55, 0.25);
 
-  /* 特定元素陰影 */
-  --shadow-card: 0 8px 30px rgba(0, 0, 0, 0.15);
-  --shadow-card-hover: 0 12px 40px rgba(0, 0, 0, 0.2);
-  --shadow-button: 0 4px 15px rgba(0, 0, 0, 0.1);
-  --shadow-button-hover: 0 8px 25px rgba(225, 29, 72, 0.4);
-  --shadow-like-hover: 0 10px 30px rgba(255, 107, 107, 0.5);
+  /* === 版面 === */
+  --navbar-height: 56px;
+  --page-narrow: 600px; /* 單欄閱讀：探索、設定、通知 */
+  --page-medium: 760px; /* 個人檔案、訊息 */
+  --page-wide: 1120px; /* 卡片列表、管理後台 */
 
-  /* === 容器最大寬度 === */
-  --container-sm: 640px;
-  --container-md: 768px;
-  --container-lg: 1024px;
-  --container-xl: 1200px;
-
-  /* === 斷點 (用於媒體查詢參考) === */
-  /* 注意: CSS 變數不能用於媒體查詢，這裡僅作為文檔參考 */
-  /* --breakpoint-sm: 640px; */
-  /* --breakpoint-md: 768px; */
-  /* --breakpoint-lg: 1024px; */
-  /* --breakpoint-xl: 1280px; */
+  /* === 字體 === */
+  --font-family:
+    -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'PingFang TC', 'Noto Sans TC',
+    'Noto Sans CJK TC', 'Microsoft JhengHei', sans-serif;
 }
 
 /* === 全域重置與基礎樣式 === */

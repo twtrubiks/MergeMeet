@@ -1,5 +1,5 @@
 <template>
-  <n-config-provider>
+  <n-config-provider :theme-overrides="themeOverrides" :locale="zhTW" :date-locale="dateZhTW">
     <n-message-provider>
       <n-dialog-provider>
         <n-notification-provider>
@@ -21,7 +21,15 @@
 <script setup>
 import { onMounted, watch } from 'vue'
 import { RouterView } from 'vue-router'
-import { NConfigProvider, NMessageProvider, NDialogProvider, NNotificationProvider } from 'naive-ui'
+import {
+  NConfigProvider,
+  NMessageProvider,
+  NDialogProvider,
+  NNotificationProvider,
+  zhTW,
+  dateZhTW
+} from 'naive-ui'
+import { themeOverrides } from '@/assets/theme'
 import { useUserStore } from '@/stores/user'
 import { useWebSocketStore } from '@/stores/websocket'
 import { useNotificationStore } from '@/stores/notification'
@@ -86,31 +94,12 @@ watch(
 </script>
 
 <style>
-* {
-  margin: 0;
-  padding: 0;
-  box-sizing: border-box;
-}
-
-body {
-  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, sans-serif;
-  background-color: var(--color-background-light);
-}
-
 #app {
-  min-height: 100vh;
+  min-height: 100dvh;
 }
 
 /* 有導航欄時，主要內容區域需要留出頂部空間 */
 main.with-navbar {
-  padding-top: 56px; /* NavBar 高度 */
+  padding-top: var(--navbar-height);
 }
-
-/* Naive UI n-avatar 的 object-fit prop 無預設值（undefined → fill），
- * 非正方形照片會被拉伸變形，全域強制 cover 防漏（含 fallback-src 的 img） */
-.n-avatar img {
-  object-fit: cover;
-}
-
-/* prefers-reduced-motion 由 tokens.css 全域處理，此處不重複 */
 </style>
